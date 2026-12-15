@@ -1,0 +1,19 @@
+# Cambios
+
+## 2.0.0
+- Actualizador (`instalador\actualizar.bat`): instala una versión nueva desde un ZIP sin tocar datos, con copia previa de la base y el código, y regreso automático a la versión anterior si falla.
+- `estado.bat` y `/api/version` muestran la versión instalada; el registro del servidor la indica al iniciar.
+- Al detener el sistema se espera a que el puerto quede libre.
+
+### Pasar de 1.0.0 a 2.0.0 (una sola vez)
+La 1.0.0 no trae el actualizador nuevo. Descomprima el ZIP de la 2.0.0, copie su contenido sobre la carpeta instalada
+(los datos no se pisan porque no vienen en el ZIP) y ejecute `instalador\actualizar.bat` sin argumentos. Desde la 2.0.0 se usa el ZIP.
+Antes ejecute `respaldar.bat`.
+
+## 1.0.0
+- Primera versión pública: instalador por pasos para Windows Server, base de datos vacía, creación del administrador en el primer inicio solo desde el propio servidor, textos de actas y tipos de equipo vacíos.
+
+## Para quien mantiene el proyecto
+- Suba la versión en `package.json` y `package-lock.json` en cada publicación.
+- Los cambios de `server/schema.sql` deben **agregar, nunca borrar**, y poder ejecutarse muchas veces (`create ... if not exists`, `add column if not exists`). Se ejecuta en cada arranque.
+- No agregue datos de ninguna empresa, claves ni certificados al repositorio.
