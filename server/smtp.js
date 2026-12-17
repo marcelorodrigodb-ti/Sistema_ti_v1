@@ -10,12 +10,12 @@ import net from 'node:net'
 import tls from 'node:tls'
 
 const env = process.env
-const HOST = String(env.SMTP_HOST || 'smtp.gmail.com').trim()
-const PORT = Number(env.SMTP_PORT) || 465
+const DEFAULT_HOST = String(env.SMTP_HOST || 'smtp.gmail.com').trim()
+const DEFAULT_PORT = Number(env.SMTP_PORT) || 465
 let own = null // cuenta configurada en el sistema; tiene prioridad sobre .env
 export const setSmtpAccount = account => { own = account }
 const login = () => own || { user: env.SMTP_USER, password: env.SMTP_PASSWORD }
-export const smtpConfigured = () => !!(login().user && login().password && /^[A-Za-z0-9.-]+$/.test(HOST))
+export const smtpConfigured = () => !!(login().user && login().password && /^[A-Za-z0-9.-]+$/.test(DEFAULT_HOST))
 export const smtpFrom = () => String((own ? own.user : env.SMTP_FROM || env.SMTP_USER) || '').replace(/[\r\n]/g, '')
 
 const clean = s => String(s).replace(/[\r\n]+/g, ' ').trim()
@@ -39,11 +39,14 @@ function reader(sock) {
   return () => new Promise((resolve, reject) => { waiting = { resolve, reject }; check() })
 }
 
-export async function sendMail({ to, subject, text }) {
-  if (!smtpConfigured()) throw new Error('Falta configurar la cuenta de correo en Redes → Alertas')
-  const account = login()
+// Con «account» y «server» envía por otra cuenta (el buzón de tickets); «auto» marca el correo como automático
+// para que ningún sistema de tickets ni respondedor lo conteste.
+export async function sendMail({ to, subject, text, auto = true, account: other = null, server = null }) {
+  if (!other && !smtpConfigured()) throw new Error('Falta configurar la cuenta de correo en Redes → Alertas')
+  const account = other || login()
+  const HOST = server?.host || DEFAULT_HOST, PORT = server?.port || DEFAULT_PORT
   const rcpt = [].concat(to).map(clean).filter(Boolean)
-  const from = smtpFrom()
+  const from = other ? clean(other.user) : smtpFrom()
   let sock = await new Promise((resolve, reject) => {
     const s = PORT === 465 ? tls.connect({ host: HOST, port: PORT, servername: HOST }) : net.connect({ host: HOST, port: PORT })
     s.setTimeout(20_000, () => s.destroy(new Error('El servidor de correo no respondió a tiempo')))
@@ -72,7 +75,7 @@ export async function sendMail({ to, subject, text }) {
     await cmd('DATA', [354])
     const body = Buffer.from(String(text)).toString('base64').replace(/.{76}/g, '$&\r\n')
     const msg = [`From: ${from}`, `To: ${rcpt.join(', ')}`, `Subject: ${word(clean(subject))}`, `Date: ${new Date().toUTCString()}`,
-      'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', body].join('\r\n')
+      'MIME-Version: 1.0', ...(auto ? ['Auto-Submitted: auto-generated'] : []), 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', body].join('\r\n')
     await cmd(msg.replace(/^\./gm, '..') + '\r\n.', [250])
     sock.write('QUIT\r\n')
   } finally { sock.destroy() }

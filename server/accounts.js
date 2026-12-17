@@ -21,11 +21,12 @@ function key(create) {
   }
   return fs.readFileSync(KEY_FILE)
 }
-const seal = text => {
+export const seal = text => {
   const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key(true), iv)
   const data = Buffer.concat([c.update(text, 'utf8'), c.final()])
   return Buffer.concat([iv, c.getAuthTag(), data]).toString('base64')
 }
+export const unseal = sealed => open(sealed)
 const open = sealed => {
   const b = Buffer.from(sealed, 'base64'), d = crypto.createDecipheriv('aes-256-gcm', key(false), b.subarray(0, 12))
   d.setAuthTag(b.subarray(12, 28))

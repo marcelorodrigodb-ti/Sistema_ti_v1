@@ -1,5 +1,6 @@
 import { permitted } from './permissions.js'
 import crypto from 'node:crypto'
+import os from 'node:os'
 import { promisify } from 'node:util'
 import { q } from './db.js'
 import { sessionEvent, clientIp } from './audit.js'
@@ -63,6 +64,16 @@ export async function confirmPassword(userId, password) {
   attempts.delete(key)
 }
 
+// ¿La conexión viene del propio servidor? (loopback o una de sus direcciones; se mira el socket, no cabeceras que alguien pueda falsear)
+const own = new Set()
+const isLocal = req => {
+  const ip = clientIp(req)
+  if (ip === '127.0.0.1' || ip === '::1') return true
+  own.clear()
+  for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) own.add(a.address.replace(/%.*$/, ''))
+  return own.has(ip)
+}
+
 // Si el usuario no existe se verifica igual, para que el tiempo de respuesta no lo delate.
 const dummy = hashPassword(crypto.randomBytes(16).toString('hex'))
 
@@ -89,7 +100,15 @@ export async function login(username, password, req) {
   if (mine) mine.n--
   attempts.delete(byUser)
   await closeExpired()
-  return createSession(u.id, u.username, req)
+  // Usuarios marcados «solo desde el servidor»: la clave correcta no basta si no se entra desde ese equipo.
+  if (u.local_only && !isLocal(req)) {
+    await sessionEvent(req, username, 'Intento fallido', 'Usuario restringido al servidor: ingreso desde otro equipo')
+    import('./alerts.js').then(m => m.loginFailed({ ip: req.ip, known: true, username })).catch(() => {})
+    throw fail(403, 'Este usuario solo puede iniciar sesión desde el propio servidor.')
+  }
+  // Con verificación en dos pasos, la sesión se entrega recién tras el código de Telegram (twofactor.js).
+  if (u.tg_2fa) return { pending: u }
+  return { token: await createSession(u.id, u.username, req) }
 }
 
 // Sin actividad durante este tiempo, la sesión se cierra. Además dura como máximo 12 horas.
@@ -145,7 +164,7 @@ const BEFORE_PASSWORD = ['/me', '/logout', '/session/status', '/session/activity
 export async function session(req, res, next) {
   try {
     const token = (req.headers.authorization || '').replace('Bearer ', '')
-    const [u] = await q(`select u.id, u.username, u.role, u.company_id, u.person_id, u.must_change_password as must_change, concat_ws(' ', nullif(u.first_names, ''), nullif(u.last_name, ''), nullif(u.second_last_name, '')) as full_name,
+    const [u] = await q(`select u.id, u.username, u.role, u.company_id, u.person_id, u.must_change_password as must_change, u.tg_required, u.tg_2fa, (u.tg_chat_id is not null) as tg_linked, (u.tg_required and not u.tg_2fa) as must_2fa, concat_ws(' ', nullif(u.first_names, ''), nullif(u.last_name, ''), nullif(u.second_last_name, '')) as full_name,
         u.profile_id, pr.name as profile, pr.perms,
         floor(extract(epoch from now() - s.last_seen))::int as idle
       from sessions s join users u on u.id = s.user_id left join profiles pr on pr.id = u.profile_id
@@ -156,6 +175,7 @@ export async function session(req, res, next) {
       throw fail(401, 'Sesión expirada')
     }
     if (u.must_change && !BEFORE_PASSWORD.includes(req.path)) throw fail(403, 'Debe cambiar su clave antes de continuar')
+    if (u.must_2fa && !BEFORE_PASSWORD.includes(req.path) && !req.path.startsWith('/2fa')) throw fail(403, 'Debe activar la verificación en dos pasos antes de continuar')
     // «lectura» ve todo como el administrador, pero no puede cambiar nada. Solo se permite
     // cerrar su sesión, avisar actividad y registrar que imprimió.
     // Con perfil manda el perfil: actúa como TI, limitado a lo que el perfil permite (y solo en su empresa).
@@ -163,13 +183,14 @@ export async function session(req, res, next) {
       if (!permitted(req.method, req.path, u.perms)) throw fail(403, 'Su perfil no permite esta acción')
       u.role = 'ti'
     } else if (u.role === 'lectura') {
-      if (!['GET', 'HEAD'].includes(req.method) && !(req.method === 'POST' && READONLY_POSTS.includes(req.path)))
+      if (!['GET', 'HEAD'].includes(req.method) && !(req.method === 'POST' && (READONLY_POSTS.includes(req.path) || req.path.startsWith('/2fa'))))
         throw fail(403, 'Perfil de solo lectura: no puede hacer cambios')
       u.readonly = true
       u.role = 'admin'
     }
     // Consultar el estado no cuenta como actividad; cualquier otra petición sí.
-    if (req.path !== '/session/status') await q('update sessions set last_seen = now() where token_hash = $1', [sha(token)])
+    // (se escribe como mucho cada 15 s por sesión: no hace falta una escritura en la base por cada petición)
+    if (req.path !== '/session/status') await q("update sessions set last_seen = now() where token_hash = $1 and last_seen < now() - interval '15 seconds'", [sha(token)])
     req.user = u
     req.token = token
     req.company = u.role === 'admin' ? Number(req.headers['x-company']) || u.company_id : u.company_id

@@ -428,3 +428,120 @@ alter table users add column if not exists profile_id int references profiles;
 -- Mantenedores pasó a permisos por sección: lo que un perfil tenía en general se copia a cada una
 update profiles set perms = (perms - 'mantenedores') || jsonb_build_object('m_personas', perms->'mantenedores', 'm_costs', perms->'mantenedores',
   'm_equipos', perms->'mantenedores', 'm_vlans', perms->'mantenedores', 'm_company', perms->'mantenedores') where perms ? 'mantenedores';
+
+-- Buzón de tickets conectado desde la pantalla (el permiso o la clave van cifrados)
+create table if not exists mail_accounts(
+  company_id int primary key references companies on delete cascade,
+  provider text not null check (provider in ('microsoft','google')), email text not null, secret text not null,
+  client_id text, tenant text, since timestamptz not null default now(), enabled boolean not null default true,
+  domains text not null default '', accept_unknown boolean not null default false,
+  ack boolean not null default false, replies boolean not null default true);
+
+-- Adjuntos de los tickets y aviso de vencimiento
+create table if not exists ticket_attachments(
+  id serial primary key, company_id int not null references companies on delete cascade,
+  ticket_id int not null references tickets on delete cascade, name text not null, size int not null, stored text not null,
+  internal boolean not null default false, user_id int references users on delete set null, author text,
+  created_at timestamptz not null default now());
+create index if not exists ticket_attachments_ticket_idx on ticket_attachments(ticket_id);
+alter table tickets add column if not exists overdue_notified_at timestamptz;
+
+-- Mantenedores de la mesa de ayuda: plazos por prioridad y respuestas predefinidas
+create table if not exists ticket_sla(
+  company_id int not null references companies on delete cascade, priority text not null,
+  hours int not null check (hours between 1 and 2160), primary key (company_id, priority));
+create table if not exists ticket_replies(
+  id serial primary key, company_id int not null references companies on delete cascade,
+  name text not null, body text not null, active boolean not null default true);
+
+-- Subcategorías de tickets (dos niveles). El nombre ya no es único en toda la empresa, sino dentro de su categoría principal.
+alter table ticket_categories add column if not exists parent_id int references ticket_categories on delete restrict;
+alter table ticket_categories drop constraint if exists ticket_categories_company_id_name_key;
+create unique index if not exists ticket_categories_name_idx on ticket_categories(company_id, coalesce(parent_id, 0), name);
+
+-- Grupos de trabajo de la mesa de ayuda: un usuario puede estar en varios y un ticket se asigna a un grupo
+create table if not exists ticket_groups(
+  id serial primary key, company_id int not null references companies on delete cascade,
+  name text not null, active boolean not null default true, unique(company_id, name));
+create table if not exists ticket_group_members(
+  group_id int not null references ticket_groups on delete cascade, user_id int not null references users on delete cascade,
+  primary key(group_id, user_id));
+alter table tickets add column if not exists group_id int references ticket_groups on delete set null;
+
+-- Respaldos a otro servidor (SFTP, FTP, FTPS o carpeta de red). La clave va cifrada.
+create table if not exists backup_remote(
+  id int primary key default 1 check (id = 1),
+  enabled boolean not null default true, dest text not null default 'both' check (dest in ('both','remote')),
+  protocol text not null check (protocol in ('sftp','ftp','ftps','smb')), host text not null, port int, dir text not null default '',
+  username text not null, secret text, fingerprint text, trust_tls boolean not null default false, updated_at timestamptz not null default now());
+alter table system_backups add column if not exists remote_status text;
+alter table system_backups add column if not exists remote_error text;
+alter table system_backups add column if not exists remote_only boolean not null default false;
+
+-- Paquetes de migración a otro servidor (no automáticos)
+create table if not exists migration_packages(
+  id serial primary key, created_at timestamptz not null default now(), username text,
+  file text, size bigint, status text not null default 'creando' check (status in ('creando','ok','error')), error text);
+
+-- Rendimiento: índices de las consultas más frecuentes (listados por empresa y fecha, tickets por estado/responsable/grupo)
+create index if not exists audit_log_company_at on audit_log(company_id, at desc);
+create index if not exists audit_log_at on audit_log(at);
+create index if not exists session_log_at on session_log(at desc);
+create index if not exists tickets_company_status on tickets(company_id, status);
+create index if not exists tickets_assignee on tickets(assignee_id) where assignee_id is not null;
+create index if not exists tickets_group on tickets(group_id) where group_id is not null;
+create index if not exists tickets_requester on tickets(requester_id) where requester_id is not null;
+create index if not exists ticket_group_members_user on ticket_group_members(user_id);
+create index if not exists sessions_last_seen on sessions(last_seen);
+
+-- Base de conocimiento (estilo GLPI): categorías en árbol, estados, vigencia, valoración, historial y uso en tickets
+create table if not exists kb_categories(
+  id serial primary key, company_id int not null references companies on delete cascade,
+  parent_id int references kb_categories on delete restrict, name text not null, active boolean not null default true);
+create unique index if not exists kb_categories_name_idx on kb_categories(company_id, coalesce(parent_id, 0), name);
+alter table articles add column if not exists category_id int references kb_categories on delete set null;
+alter table articles add column if not exists status text not null default 'publicado' check (status in ('borrador','publicado','archivado'));
+alter table articles add column if not exists featured boolean not null default false;
+alter table articles add column if not exists summary text;
+alter table articles add column if not exists valid_from date;
+alter table articles add column if not exists valid_until date;
+alter table articles add column if not exists views int not null default 0;
+alter table articles add column if not exists helpful int not null default 0;
+alter table articles add column if not exists not_helpful int not null default 0;
+-- Las categorías que ya estaban escritas a mano pasan a ser categorías de verdad
+insert into kb_categories(company_id, name)
+  select distinct a.company_id, a.category from articles a where a.category is not null and a.category <> ''
+  and not exists (select 1 from kb_categories k where k.company_id = a.company_id and k.parent_id is null and k.name = a.category);
+update articles a set category_id = k.id from kb_categories k
+  where a.category_id is null and a.category is not null and k.company_id = a.company_id and k.parent_id is null and k.name = a.category;
+create table if not exists article_votes(
+  article_id int not null references articles on delete cascade, user_id int not null references users on delete cascade,
+  helpful boolean not null, at timestamptz not null default now(), primary key(article_id, user_id));
+create table if not exists article_versions(
+  id serial primary key, article_id int not null references articles on delete cascade, version int not null,
+  title text not null, summary text, body text, changed_by text, at timestamptz not null default now());
+create index if not exists article_versions_article on article_versions(article_id, version desc);
+create table if not exists ticket_articles(
+  ticket_id int not null references tickets on delete cascade, article_id int not null references articles on delete cascade,
+  username text, at timestamptz not null default now(), primary key(ticket_id, article_id));
+create index if not exists ticket_articles_article on ticket_articles(article_id);
+create index if not exists articles_company_status on articles(company_id, status);
+
+-- Etiquetas: medidas propias (con decimales) que define cada empresa
+alter table label_templates alter column width_mm type double precision;
+alter table label_templates alter column height_mm type double precision;
+create table if not exists label_sizes(
+  id serial primary key, company_id int not null references companies on delete cascade,
+  name text not null, width_mm double precision not null check (width_mm between 5 and 1000),
+  height_mm double precision not null check (height_mm between 5 and 1000), unique(company_id, name));
+
+-- Verificación en dos pasos por Telegram
+alter table users add column if not exists tg_chat_id text;
+alter table users add column if not exists tg_2fa boolean not null default false;
+alter table users add column if not exists tg_required boolean not null default false;
+
+-- Usuarios que solo pueden iniciar sesión desde el propio servidor (el usuario «admin» queda así la primera vez)
+alter table users add column if not exists local_only boolean;
+update users set local_only = (username = 'admin') where local_only is null;
+alter table users alter column local_only set default false;
+alter table users alter column local_only set not null;

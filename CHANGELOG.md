@@ -1,5 +1,11 @@
 # Cambios
 
+## 2.1.0
+- Se sincroniza con la versión en producción: tickets con mesa de ayuda y adjuntos, correo (Microsoft 365 y buzones IMAP), segundo factor, respaldos a otro servidor (FTP/SFTP), certificados con renovación automática, paquete de migración a otro servidor y mejoras de pantalla.
+- **Switches:** el frontal de puertos se ajusta al ancho de la pantalla (notebook, ventana angosta): los grupos pasan a otra línea en vez de aplastarse.
+- Nuevas dependencias (se instalan solas con `actualizar.bat`): basic-ftp, imapflow, mailparser y ssh2.
+- El servicio también puede escribir en `certs` para renovar su certificado.
+
 ## 2.0.0
 - Actualizador (`instalador\actualizar.bat`): instala una versión nueva desde un ZIP sin tocar datos, con copia previa de la base y el código, y regreso automático a la versión anterior si falla.
 - `estado.bat` y `/api/version` muestran la versión instalada; el registro del servidor la indica al iniciar.

@@ -12,6 +12,7 @@ import { SystemHost } from './system.jsx'
 import Crud from './Crud.jsx'
 import Assets from './pages/Assets.jsx'
 import ChangePassword from './pages/ChangePassword.jsx'
+import TwoFactor from './pages/TwoFactor.jsx'
 import Profile from './pages/Profile.jsx'
 import { UserRound, ShieldCheck } from 'lucide-react'
 import Perfiles from './pages/Perfiles.jsx'
@@ -37,6 +38,7 @@ const Topologies = lazy(() => import('./pages/Topologies.jsx'))
 const Monitor = lazy(() => import('./pages/Monitor.jsx'))
 const Switches = lazy(() => import('./pages/Switches.jsx'))
 const Tickets = lazy(() => import('./pages/Tickets.jsx'))
+const Helpdesk = lazy(() => import('./pages/Helpdesk.jsx'))
 const Labels = lazy(() => import('./pages/Labels.jsx'))
 const Reports = lazy(() => import('./pages/Reports.jsx'))
 const Documents = lazy(() => import('./pages/Documents.jsx'))
@@ -57,10 +59,10 @@ const MENU = [
 
 // Pantallas a las que se llega desde Mantenedores: [ruta, título, roles].
 const SUB = [['personas', 'Gestión de personas', HR], ['cost_centers', 'Centros de costo y proveedores', HR], ['companies', 'Empresa', IT],
-  ['equipos', 'Equipamiento TI', IT], ['vlans', 'VLAN', IT]]
+  ['equipos', 'Equipamiento TI', IT], ['vlans', 'VLAN', IT], ['mesa', 'Mesa de ayuda', IT]]
 
 // Sección de Mantenedores → permiso del perfil que la abre.
-const SECTION = { personas: 'm_personas', cost_centers: 'm_costs', equipos: 'm_equipos', vlans: 'm_vlans', companies: 'm_company' }
+const SECTION = { personas: 'm_personas', cost_centers: 'm_costs', equipos: 'm_equipos', vlans: 'm_vlans', companies: 'm_company', mesa: 'm_tickets' }
 
 function useHash() {
   const [hash, setHash] = useState(location.hash)
@@ -203,6 +205,8 @@ function App() {
   }} />
   if (!me) return null
   const { user, company, companies, entities } = me
+  if (user.must_2fa && !user.must_change) return <div className="pw-screen"><div className="card pw-card"><TwoFactor onChange={load} />
+    <button type="button" className="ghost" onClick={async () => { await api('/logout', { method: 'POST' }).catch(() => {}); store.token = null; location.reload() }}>Cerrar sesión</button></div></div>
   if (user.must_change) return <ChangePassword user={user} onDone={load} onExit={async () => { await api('/logout', { method: 'POST' }).catch(() => {}); store.token = null; location.reload() }} />
   // Con perfil, los menús salen del perfil; el servidor es quien lo hace cumplir.
   const perms = user.profile_id && user.role !== 'admin' ? user.perms || {} : null
@@ -227,13 +231,14 @@ function App() {
 
   const views = {
     auditoria: <Auditoria tab={arg} />, sysbackups: <SystemBackups />,
-    assets: <Assets arg={arg} arg2={arg2} user={user} />,
+    assets: <Assets arg={arg} arg2={arg2} user={user} company={company} />,
+    mesa: <Helpdesk tab={arg} entities={entities} user={user} />,
     equipos: <Equipos group="equipos" tab={arg} entities={entities} user={user} />,
     cost_centers: <Equipos group="cost_centers" tab={arg} entities={entities} user={user} />,
     panel: <Dashboard user={user} />, mantenedores: <Mantenedores user={user} perms={perms} />,
     personas: <Personas tab={arg} entities={entities} user={user} company={company} />, guides: <Intake kind="guia" key="guia" admin={user.role === 'admin'} />, manual: <Intake kind="manual" key="manual" admin={user.role === 'admin'} />, initial: <Intake kind="inicial" key="inicial" admin={user.role === 'admin'} />, actas: <Actas company={company} user={user} />,
     trace: <Trace code={arg && decodeURIComponent(arg)} />, reports: <Reports arg={arg} />, documents: <Documents user={user} />, labels: <Labels company={company} />,
-    files: <Files />, monitor: <Monitor tab={arg} />, switches: <Switches user={user} />, articles: <Knowledge />, tickets: <Tickets arg={arg} user={user} entities={entities} />, diagrams: <Topologies arg={arg} user={user} />, problems: <Problems />, netalerts: <NetAlerts user={user} />, hosts: <Hosts tab={arg} entities={entities} user={user} />, deliveries: <Deliveries company={company} user={user} />, holdings: <Holdings tab={arg} role={user.role} />, org: <Org />,
+    files: <Files />, monitor: <Monitor tab={arg} />, switches: <Switches user={user} />, articles: <Knowledge arg={arg} />, tickets: <Tickets arg={arg} user={user} entities={entities} />, diagrams: <Topologies arg={arg} user={user} />, problems: <Problems />, netalerts: <NetAlerts arg={arg} user={user} />, hosts: <Hosts tab={arg} entities={entities} user={user} />, deliveries: <Deliveries company={company} user={user} />, holdings: <Holdings tab={arg} role={user.role} />, org: <Org />,
     companies: <Equipos group="companies" tab={arg} entities={entities} user={user} companies={companies} reload={load} />, users: <Users />, perfiles: <Perfiles />
   }
   const exit = async () => { await api('/logout', { method: 'POST' }).catch(() => {}); store.token = null; location.reload() }

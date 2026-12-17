@@ -1,26 +1,29 @@
 import React, { useEffect, useState } from 'react'
-import { Send, BellRing, Search, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Send, BellRing, Search, ChevronLeft, ChevronRight, Mail } from 'lucide-react'
 import { api } from '../api.js'
 import { Field, Table, Select, run } from '../ui.jsx'
 import { notify, confirmDialog } from '../system.jsx'
+import MailPanel from './MailPanel.jsx'
+import MailManual from './MailManual.jsx'
 
-// Bot de Telegram y cuenta de correo que envían los avisos. Los secretos se escriben pero nunca se muestran.
+// Bot de Telegram y buzón de correo (el mismo para avisos y tickets). Los secretos se escriben pero nunca se muestran.
 function Accounts({ cfg, onSaved }) {
   const a = cfg.accounts
-  const blank = { telegram_token: '', smtp_user: a.smtp_user, smtp_password: '', password: '' }
+  const blank = { telegram_token: '', password: '' }
+  const [mail, setMail] = useState(false)
   const [form, setForm] = useState(blank)
-  const [open, setOpen] = useState(!cfg.configured && !cfg.email_configured)
+  const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const set = (k, v) => setForm(s => ({ ...s, [k]: v }))
   const send = (body, done) => {
     setBusy(true)
     run(async () => {
       await api('/alert-settings/accounts', { method: 'PUT', body })
-      setForm(f => ({ ...f, telegram_token: '', smtp_password: '', password: '' }))
+      setForm(f => ({ ...f, telegram_token: '', password: '' }))
       notify(done); onSaved()
     }).finally(() => setBusy(false))
   }
-  const save = e => { e.preventDefault(); send(form, 'Cuentas guardadas. Usa «Enviar prueba» para comprobarlas.') }
+  const save = e => { e.preventDefault(); send(form, 'Telegram guardado. Usa «Enviar prueba» para comprobarlo.') }
   const drop = async (what, key) => {
     if (!form.password) return notify('Escribe tu clave del sistema para quitar ' + what + '.')
     if (await confirmDialog(`¿Quitar ${what} guardado en el sistema? Los avisos por ese canal dejarán de enviarse, salvo que esté en el archivo .env.`, 'Quitar'))
@@ -28,22 +31,22 @@ function Accounts({ cfg, onSaved }) {
   }
   const from = v => v === 'sistema' ? 'guardado en el sistema' : v === 'env' ? 'tomado del archivo .env' : 'sin configurar'
   return <div className="card editor">
-    <header className="row between"><h2>Cuentas de envío</h2><button type="button" className="ghost" onClick={() => setOpen(o => !o)}>{open ? 'Ocultar' : 'Configurar'}</button></header>
+    <header className="row between"><h2>Cuentas de envío</h2><div className="row">
+      <button type="button" className="ghost" onClick={() => setMail(true)}><Mail size={14} /> Configurar correo</button>
+      <button type="button" className="ghost" onClick={() => setOpen(o => !o)}>{open ? 'Ocultar Telegram' : 'Configurar Telegram'}</button></div></header>
     <p className="muted">Telegram: <b>{cfg.bot ? '@' + cfg.bot : from(a.telegram)}</b>{cfg.bot && ` (${from(a.telegram)})`}<br />
-      Correo: <b>{cfg.email_from || from(a.smtp)}</b>{cfg.email_from && ` (${from(a.smtp)})`}</p>
+      Correo: <b>{cfg.email_from || 'sin configurar'}</b>{cfg.email_from && ' (para avisos y tickets)'}</p>
     {a.error && <p className="bad">{a.error}</p>}
     {open && <form onSubmit={save} autoComplete="off">
       <Field label="Token del bot de Telegram"><input type="password" autoComplete="new-password" value={form.telegram_token} placeholder={a.telegram ? 'Guardado. Escribe otro solo para cambiarlo' : 'En Telegram: @BotFather → /newbot'} onChange={e => set('telegram_token', e.target.value)} /></Field>
-      <Field label="Cuenta de Gmail que envía"><input type="email" autoComplete="off" value={form.smtp_user} placeholder="alertas@gmail.com" onChange={e => set('smtp_user', e.target.value)} /></Field>
-      <Field label="Contraseña de aplicación de Gmail"><input type="password" autoComplete="new-password" value={form.smtp_password} placeholder={a.smtp ? 'Guardada. Escribe otra solo para cambiarla' : '16 letras'} onChange={e => set('smtp_password', e.target.value)} /></Field>
-      <small className="help">No es la clave de tu correo: en tu Cuenta de Google → Seguridad activa la verificación en dos pasos y crea una «contraseña de aplicación».</small>
       <Field label="Tu clave del sistema (para confirmar)"><input type="password" autoComplete="current-password" required value={form.password} onChange={e => set('password', e.target.value)} /></Field>
       <div className="row wrap">
-        <button className="write" disabled={busy}>Guardar cuentas</button>
+        <button className="write" disabled={busy}>Guardar Telegram</button>
         {a.telegram === 'sistema' && <button type="button" className="ghost danger write" disabled={busy} onClick={() => drop('el bot de Telegram', 'remove_telegram')}>Quitar Telegram</button>}
-        {a.smtp === 'sistema' && <button type="button" className="ghost danger write" disabled={busy} onClick={() => drop('la cuenta de correo', 'remove_smtp')}>Quitar correo</button>}
+        {a.smtp === 'sistema' && <button type="button" className="ghost danger write" disabled={busy} onClick={() => drop('la cuenta de correo anterior', 'remove_smtp')}>Quitar correo anterior</button>}
       </div>
     </form>}
+    {mail && <MailPanel onClose={() => { setMail(false); onSaved() }} onDone={onSaved} />}
   </div>
 }
 
@@ -52,7 +55,11 @@ const DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', '
 const TIMES = Array.from({ length: 96 }, (_, i) => String(Math.floor(i / 4)).padStart(2, '0') + ':' + String(i % 4 * 15).padStart(2, '0'))
 
 // Alertas de red por Telegram: a qué chat se avisa y cuándo.
-export default function Alerts({ user }) {
+export default function Alerts(props) {
+  return props.arg === 'manual' && props.user.role === 'admin' ? <MailManual /> : <Settings {...props} />
+}
+
+function Settings({ user }) {
   const admin = user.role === 'admin'
   const [cfg, setCfg] = useState(null)
   const [form, setForm] = useState(null)

@@ -22,7 +22,8 @@ if ($Quitar) {
 New-Item -ItemType Directory -Force (Join-Path $root 'logs'), (Join-Path $root 'storage\files'), (Join-Path $root 'backups\sistema') | Out-Null
 icacls $root /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-19:(OI)(CI)RX' /Q | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'No se pudieron aplicar los permisos a la carpeta' }
-foreach ($carpeta in 'storage', 'logs', 'backups') {
+foreach ($carpeta in 'storage', 'logs', 'backups', 'certs') {
+    if (-not (Test-Path (Join-Path $root $carpeta))) { continue }
     icacls (Join-Path $root $carpeta) /grant '*S-1-5-19:(OI)(CI)M' /Q | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "No se pudieron aplicar los permisos a $carpeta" }
 }

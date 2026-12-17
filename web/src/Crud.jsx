@@ -140,7 +140,8 @@ export default function Crud({ name, def, user, inline, embedded, newLabel = 'Nu
   }
 
   // Árbol (áreas y ubicaciones): cada hijo bajo su padre, con sangría.
-  const tree = name === 'locations' || name === 'areas'
+  const tree = ['locations', 'areas', 'ticket_categories', 'kb_categories'].includes(name)
+  const sub = { areas: 'Agregar subárea', ticket_categories: 'Agregar subcategoría', kb_categories: 'Agregar subcategoría' }[name] || 'Agregar sub-ubicación'
   const path = r => { const up = rows.find(x => x.id === r.parent_id); return up ? [...path(up), r.name] : [r.name] }
   // Una sub-ubicación sin dirección propia usa la de la ubicación que la contiene.
   const inherited = id => { const up = rows.find(x => x.id === Number(id)); return up ? up.address || inherited(up.parent_id) : '' }
@@ -204,7 +205,7 @@ export default function Crud({ name, def, user, inline, embedded, newLabel = 'Nu
       cls: name === 'consumables' && Number(r.stock) < Number(r.min_stock) ? 'low-stock' : undefined,
       cells: [...list.map(c => c[1](r)), <div className="row end">
         {name === 'assets' && <a className="btn ghost icon" data-tip="Historial" aria-label="Historial" href={'#/trace/' + encodeURIComponent(r.code)}><History size={15} /></a>}
-        {tree && canWrite && <button className="ghost icon" data-tip={name === 'areas' ? 'Agregar subárea' : 'Agregar sub-ubicación'} aria-label={name === 'areas' ? 'Agregar subárea' : 'Agregar sub-ubicación'} onClick={() => open(null, { parent_id: r.id })}><Plus size={15} /></button>}
+        {tree && canWrite && <button className="ghost icon" data-tip={sub} aria-label={sub} onClick={() => open(null, { parent_id: r.id })}><Plus size={15} /></button>}
         <button className="ghost icon" data-tip={canWrite ? 'Editar' : 'Ver'} aria-label="Editar" onClick={() => open(r)}><Pencil size={15} /></button>
         {hasActive && canWrite && <button className="ghost" onClick={() => toggle(r)}>{r.active ? 'Desactivar' : 'Activar'}</button>}
         {canDelete && <button className="ghost icon danger" data-tip="Eliminar" aria-label="Eliminar" onClick={() => remove(r)}><Trash2 size={15} /></button>}

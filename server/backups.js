@@ -8,22 +8,23 @@ import { q } from './db.js'
 import { allow, fail } from './auth.js'
 import { audit } from './audit.js'
 import { announceBackup } from './alerts.js'
+import { config as offsiteConfig, sendToServer, removeFromServer, offsiteRoutes } from './offsite.js'
 
 const exec = promisify(execFile)
-const ROOT = path.resolve(import.meta.dirname, '..')
-const DIR = path.resolve(process.env.BACKUP_DIR || path.join(ROOT, 'backups', 'sistema'))
+export const ROOT = path.resolve(import.meta.dirname, '..')
+export const DIR = path.resolve(process.env.BACKUP_DIR || path.join(ROOT, 'backups', 'sistema'))
 const HOUR = Math.min(23, Math.max(0, Number(process.env.BACKUP_HOUR ?? 6)))
 const KEEP_DAYS = Math.max(1, Number(process.env.BACKUP_KEEP_DAYS || 30))
 const TZ = process.env.APP_TZ || 'America/Santiago'
-const DEMO = process.env.DB_DRIVER === 'pglite'
+export const DEMO = process.env.DB_DRIVER === 'pglite'
 const WIN = process.platform === 'win32'
 // Adjuntos (actas firmadas, documentos, fotos): la misma carpeta que usan el resto de los módulos.
-const UPLOADS = path.resolve(DEMO ? 'storage/demo-files' : 'storage/files')
+export const UPLOADS = path.resolve(DEMO ? 'storage/demo-files' : 'storage/files')
 
 // Qué entra en el respaldo del código: solo el código y la configuración de ejemplo, nunca secretos ni datos.
-const CODE = ['server', 'web/src', 'web/public', 'web/index.html', 'scripts', 'instalador', 'instalar.bat', '.gitignore', '.gitattributes', 'package.json', 'package-lock.json', 'vite.config.js', 'README.md', '.env.example', 'LICENSE']
+export const CODE = ['server', 'web/src', 'web/public', 'web/index.html', 'scripts', 'instalador', 'instalar.bat', '.gitignore', '.gitattributes', 'CHANGELOG.md', 'package.json', 'package-lock.json', 'vite.config.js', 'README.md', '.env.example', 'LICENSE']
 
-const stamp = (date = new Date()) => {
+export const stamp = (date = new Date()) => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
     .formatToParts(date).map(x => [x.type, x.value]))
   return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), name: `${p.year}${p.month}${p.day}-${p.hour}${p.minute}${p.second}` }
@@ -64,24 +65,36 @@ function pgDump() {
   return 'pg_dump'
 }
 
-async function dumpDb(file) {
-  if (DEMO) throw new Error('La base de la demo no se respalda con pg_dump')
+export async function dumpDb(file) {
+  if (DEMO && !process.env.PGDUMP_PATH) throw new Error('La base de la demo no se respalda con pg_dump')
   // Conexión por las variables PG* del entorno; la clave no pasa por la línea de comandos.
   await exec(pgDump(), ['--format=custom', '--no-owner', '--file', file], { env: process.env, timeout: 30 * 60_000, windowsHide: true })
 }
 
 // bsdtar (Windows 10+) crea el .zip con -a; en Linux/macOS sale como .tar.gz.
-const pack = (file, base, items, minutes) => exec(WIN ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar',
-  [WIN ? '-a' : '-z', '-cf', file, '-C', base, ...items], { timeout: minutes * 60_000, windowsHide: true })
+// «more» son argumentos extra de tar (otros -C con sus elementos); «gz» fuerza .tar.gz aunque sea Windows.
+export const pack = (file, base, items, minutes, more = [], gz = false) => exec(WIN ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar',
+  [WIN && !gz ? '-a' : '-z', '-cf', file, '-C', base, ...items, ...more], { timeout: minutes * 60_000, windowsHide: true })
 const zipCode = file => pack(file, ROOT, CODE.filter(p => fs.existsSync(path.join(ROOT, p))), 10)
 async function zipUploads(file) {
   fs.mkdirSync(UPLOADS, { recursive: true }) // sin adjuntos todavía: queda la carpeta vacía
   await pack(file, path.dirname(UPLOADS), [path.basename(UPLOADS)], 60)
 }
+// Envío al servidor externo (si está configurado). Con «solo servidor externo», la copia local se borra cuando todo llegó bien.
+async function toOffsite(names) {
+  const c = await offsiteConfig()
+  if (!c?.enabled || !names.length) return {}
+  try {
+    await sendToServer(names.map(n => ({ path: path.join(DIR, n), name: n })))
+    if (c.dest === 'remote') names.forEach(n => fs.rmSync(path.join(DIR, n), { force: true }))
+    return { status: 'ok', only: c.dest === 'remote' }
+  } catch (e) { return { status: 'error', error: e.message } }
+}
 const PARTS = { db: 'Base de datos', code: 'Código', files: 'Archivos subidos' }
 
 let running = false
 export const backupRunning = () => running
+export const holdBackups = on => { running = on }
 export async function runBackup(mode, username = null) {
   if (running) throw fail(409, 'Ya hay un respaldo en curso')
   running = true
@@ -101,9 +114,10 @@ export async function runBackup(mode, username = null) {
         errors.push(`${PARTS[kind]}: ${String(e.stderr || e.message).trim().split('\n')[0].slice(0, 200)}`)
       }
     }
+    const remote = await toOffsite([out.db_file, out.code_file, out.files_file].filter(Boolean))
     const status = errors.length === 0 ? 'ok' : errors.length === 3 ? 'error' : 'parcial'
-    const [row] = await q(`insert into system_backups(mode, db_file, db_size, code_file, code_size, status, error, username, files_file, files_size) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
-      [mode, out.db_file, out.db_size, out.code_file, out.code_size, status, errors.join(' · ') || null, username, out.files_file, out.files_size])
+    const [row] = await q(`insert into system_backups(mode, db_file, db_size, code_file, code_size, status, error, username, files_file, files_size, remote_status, remote_error, remote_only) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`,
+      [mode, out.db_file, out.db_size, out.code_file, out.code_size, status, errors.join(' · ') || null, username, out.files_file, out.files_size, remote.status || null, remote.error || null, !!remote.only])
     await retain()
     announceBackup(row).catch(e => console.error('No se pudo avisar el respaldo:', e.message)) // el aviso nunca debe afectar al respaldo
     return row
@@ -116,9 +130,16 @@ async function retain() {
   const { keep_days } = await settings()
   const old = await q(`select * from system_backups where mode = 'auto' and created_at < now() - ($1 || ' days')::interval
     and id is distinct from (select id from system_backups where mode = 'auto' and status = 'ok' order by id desc limit 1)`, [String(keep_days)])
-  for (const b of old) { removeFiles(b); await q('delete from system_backups where id = $1', [b.id]) }
+  for (const b of old) await discard(b)
 }
-const removeFiles = b => [b.db_file, b.code_file, b.files_file].filter(Boolean).forEach(f => fs.rmSync(path.join(DIR, path.basename(f)), { force: true }))
+const fileNames = b => [b.db_file, b.code_file, b.files_file].filter(Boolean)
+const removeFiles = b => fileNames(b).forEach(f => fs.rmSync(path.join(DIR, path.basename(f)), { force: true }))
+// Quita un respaldo: sus archivos locales, su copia en el servidor externo (si la hay) y su fila.
+async function discard(b) {
+  removeFiles(b)
+  if (b.remote_status === 'ok') await removeFromServer(fileNames(b).map(f => path.basename(f)))
+  await q('delete from system_backups where id = $1', [b.id])
+}
 
 // Revisa cada minuto si ya toca (así un reinicio del servidor justo a la hora programada no pierde el respaldo).
 export function startBackups() {
@@ -134,6 +155,7 @@ export function startBackups() {
 
 export function backupRoutes(app, wrap) {
   const ADMIN = allow('admin')
+  offsiteRoutes(app, wrap)
   app.get('/api/system-backups', ADMIN, wrap(async (req, res) => {
     const rows = await q('select * from system_backups order by id desc limit 200')
     const bytes = rows.reduce((t, r) => t + Number(r.db_size || 0) + Number(r.code_size || 0) + Number(r.files_size || 0), 0)
@@ -163,17 +185,34 @@ export function backupRoutes(app, wrap) {
     const [b] = await q('select * from system_backups where id = $1', [Number(req.params.id) || 0])
     const file = b && { db: b.db_file, code: b.code_file, files: b.files_file }[req.params.kind]
     if (!file) throw fail(404, 'No existe')
+    if (b.remote_only) throw fail(404, 'Este respaldo está solo en el servidor externo')
     const target = path.join(DIR, path.basename(file))
     if (!fs.existsSync(target)) throw fail(404, 'El archivo ya no está en el servidor')
     await audit(req, 'Descargó', 'Respaldos', file)
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.download(target, file)
   }))
+  // Reintenta el envío de un respaldo que quedó solo en este servidor (por ejemplo, porque el otro estaba apagado).
+  app.post('/api/system-backups/:id/send', ADMIN, wrap(async (req, res) => {
+    if (running) throw fail(409, 'Ya hay un respaldo en curso')
+    const [b] = await q('select * from system_backups where id = $1', [Number(req.params.id) || 0])
+    if (!b) throw fail(404, 'No existe')
+    if (b.remote_only || b.remote_status === 'ok') throw fail(400, 'Este respaldo ya está en el servidor externo')
+    if (!(await offsiteConfig())?.enabled) throw fail(400, 'El envío a un servidor externo no está activado')
+    const names = fileNames(b).map(f => path.basename(f))
+    if (!names.length || names.some(n => !fs.existsSync(path.join(DIR, n)))) throw fail(400, 'Los archivos ya no están en este servidor')
+    running = true
+    let r
+    try { r = await toOffsite(names) } finally { running = false }
+    await q('update system_backups set remote_status = $1, remote_error = $2, remote_only = $3 where id = $4', [r.status || null, r.error || null, !!r.only, b.id])
+    await audit(req, 'Envió', 'Respaldos', `Respaldo #${b.id} al servidor externo (${r.status === 'ok' ? 'correcto' : 'falló'})`)
+    if (r.status !== 'ok') throw fail(502, r.error || 'No se pudo enviar')
+    res.json({ ok: true })
+  }))
   app.delete('/api/system-backups/:id', ADMIN, wrap(async (req, res) => {
     const [b] = await q('select * from system_backups where id = $1', [Number(req.params.id) || 0])
     if (!b) throw fail(404, 'No existe')
-    removeFiles(b)
-    await q('delete from system_backups where id = $1', [b.id])
+    await discard(b)
     await audit(req, 'Eliminó', 'Respaldos', `Respaldo #${b.id}`)
     res.json({ ok: true })
   }))

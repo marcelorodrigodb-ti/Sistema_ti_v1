@@ -23,10 +23,10 @@ export function Page({ title, actions, children }) {
 }
 
 export function Table({ head, rows, empty = 'Sin registros' }) {
-  return <div className="card scroll"><table>
+  return <div className="card scroll"><table className="rt">
     <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
     <tbody>
-      {rows.map((r, i) => <tr key={r.key ?? i} className={r.cls} onClick={r.onClick}>{r.cells.map((c, j) => <td key={j}>{c}</td>)}</tr>)}
+      {rows.map((r, i) => <tr key={r.key ?? i} className={r.cls} onClick={r.onClick}>{r.cells.map((c, j) => <td key={j} data-label={typeof head[j] === 'string' ? head[j] : undefined}>{c}</td>)}</tr>)}
       {!rows.length && <tr><td colSpan={head.length} className="muted">{empty}</td></tr>}
     </tbody>
   </table></div>

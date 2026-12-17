@@ -111,7 +111,7 @@ function Shield() {
 }
 
 // Icono informativo de código abierto, abajo al centro.
-const GITHUB = 'https://github.com/marcelorodrigodb-ti'
+const GITHUB = 'https://github.com/marcelorodrigodb-ti/Sistema_ti'
 
 // Marca de GitHub (lucide ya no incluye iconos de marcas).
 const GitHubMark = () => <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" /></svg>
@@ -122,7 +122,7 @@ function OpenSource() {
     {open && <div className="ssl-pop" role="dialog" aria-label="Open source">
       <b>Open source</b>
       <span>Sistema TI es un proyecto de código abierto.</span>
-      <a className="btn" href={GITHUB} target="_blank" rel="noreferrer"><ExternalLink size={16} /> GitHub: marcelorodrigodb-ti</a>
+      <a className="btn" href={GITHUB} target="_blank" rel="noreferrer"><ExternalLink size={16} /> GitHub: marcelorodrigodb-ti/Sistema_ti</a>
     </div>}
     <button type="button" className="ssl-btn oss-btn" aria-label="Open source" aria-expanded={open} onClick={() => setOpen(!open)}>
       <GitHubMark />
@@ -141,6 +141,8 @@ export default function Login({ onDone }) {
   const [caps, setCaps] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [scanning, setScanning] = useState(false)
+  const [second, setSecond] = useState(null) // { challenge } mientras se pide el código de Telegram
+  const [otp, setOtp] = useState('')
   // Código leído (aquí o con la cámara del teléfono): se abre su ficha después de ingresar.
   const [code, setCode] = useState(() => location.hash.startsWith('#/trace/') ? parseCode(location.hash) : '')
   const scanned = value => { location.hash = '#/trace/' + encodeURIComponent(value); setCode(value); setScanning(false) }
@@ -152,11 +154,23 @@ export default function Login({ onDone }) {
     e.preventDefault()
     setBusy(true); setError('')
     try {
-      const { token } = await api(setup ? '/setup' : '/login', { method: 'POST', body: form })
-      store.token = token
+      const r = await api(setup ? '/setup' : '/login', { method: 'POST', body: form })
+      if (r.second_factor) { setSecond({ challenge: r.challenge }); setOtp(''); setBusy(false); return }
+      store.token = r.token
       onDone()
     } catch (err) {
       setError(err.message); setAttempt(a => a + 1); setBusy(false)
+    }
+  }
+  const verify = async e => {
+    e.preventDefault()
+    setBusy(true); setError('')
+    try {
+      const { token } = await api('/login/verify', { method: 'POST', body: { challenge: second.challenge, code: otp } })
+      store.token = token
+      onDone()
+    } catch (err) {
+      setError(err.message); setAttempt(a => a + 1); setBusy(false); setOtp('')
     }
   }
   const input = (k, label, Icon, props = {}) => <label>
@@ -175,7 +189,16 @@ export default function Login({ onDone }) {
     <Hero />
     <section className="side">
       {/* La clave cambia en cada intento fallido para repetir la animación. */}
-      <form onSubmit={submit} key={attempt} className={'login-card' + (error ? ' shake' : '')}>
+      {second ? <form onSubmit={verify} key={'o' + attempt} className={'login-card' + (error ? ' shake' : '')}>
+        <div className="user-badge"><ShieldCheck size={30} /></div>
+        <h2>Verificación en dos pasos</h2>
+        <p className="muted">Le enviamos un código de 6 dígitos a su Telegram. Escríbalo aquí.</p>
+        <label><span>Código</span><div className="field"><ShieldCheck size={18} />
+          <input required autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000" value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))} /></div></label>
+        {error && <p className="alert" role="alert">{error}</p>}
+        <button className="submit" disabled={busy || otp.length !== 6}>{busy ? <><Loader2 size={18} className="spin" /> Verificando…</> : <>Verificar <ArrowRight size={18} /></>}</button>
+        <button type="button" className="ghost" onClick={() => { setSecond(null); setError(''); setForm(f => ({ ...f, password: '' })) }}>Volver</button>
+      </form> : <form onSubmit={submit} key={attempt} className={'login-card' + (error ? ' shake' : '')}>
         <div className="user-badge">{setup ? <Building2 size={30} /> : <User size={30} />}</div>
         <h2>{setup ? 'Primera configuración' : greeting}</h2>
         <p className="muted">{setup ? 'Cree su empresa y el usuario administrador.' : 'Ingrese con su usuario del sistema.'}</p>
@@ -191,7 +214,7 @@ export default function Login({ onDone }) {
         <button className="submit" disabled={setup === null || busy}>
           {busy ? <><Loader2 size={18} className="spin" /> Verificando…</> : <>{setup ? 'Crear y entrar' : 'Entrar'} <ArrowRight size={18} /></>}
         </button>
-      </form>
+      </form>}
       <button type="button" className="fab scan-btn" data-tip="Escanear equipo" aria-label="Escanear equipo" onClick={() => setScanning(true)}>
         <ScanLine size={24} />
       </button>

@@ -4,6 +4,7 @@ import { Field, Modal, Select, run } from '../ui.jsx'
 import { notify } from '../system.jsx'
 import { CODES } from './Admin.jsx'
 import { RULES } from './password.js'
+import TwoFactor from './TwoFactor.jsx'
 
 const EMPTY = { current: '', password: '', again: '' }
 
@@ -47,6 +48,7 @@ export default function Profile({ onClose, onSaved }) {
         <small className="full muted">Mínimo 10 caracteres con mayúscula, minúscula y número. Al cambiarla se cierran tus otras sesiones.</small>
         <div className="full row end"><button disabled={!ok}>Cambiar clave</button></div>
       </form>
+      <TwoFactor onChange={onSaved} />
     </>}
   </Modal>
 }

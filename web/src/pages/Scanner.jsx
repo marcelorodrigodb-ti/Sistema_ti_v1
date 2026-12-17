@@ -4,6 +4,18 @@ import { Camera, ImageUp } from 'lucide-react'
 import { Modal } from '../ui.jsx'
 import { parseCode } from '../code.js'
 
+// Dice la causa real en vez de un mensaje genérico.
+function cameraProblem(e) {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
+    return location.protocol === 'https:'
+      ? 'El navegador no confía en el certificado del sitio, y sin eso bloquea la cámara. Instale el certificado en este teléfono (pantalla de ingreso → Certificado SSL) y abra de nuevo el sitio.'
+      : 'La cámara solo funciona con HTTPS. Abra el sitio como https://… (no http://).'
+  if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') return 'El permiso de la cámara está bloqueado. Toque el candado junto a la dirección, permita la cámara y vuelva a intentar.'
+  if (e?.name === 'NotFoundError' || e?.name === 'OverconstrainedError') return 'Este dispositivo no tiene una cámara disponible.'
+  if (e?.name === 'NotReadableError' || e?.name === 'AbortError') return 'La cámara está en uso por otra aplicación. Ciérrela y vuelva a intentar.'
+  return 'No se pudo usar la cámara.'
+}
+
 function decode(source, width, height) {
   const scale = Math.min(1, 1000 / Math.max(width, height))
   const canvas = Object.assign(document.createElement('canvas'), { width: width * scale, height: height * scale })
@@ -30,7 +42,7 @@ export default function Scanner({ onCode, onClose }) {
     let stream, timer, closed = false
     const start = async () => {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('sin cámara')
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } })
       if (closed) return stream.getTracks().forEach(t => t.stop())
       video.current.srcObject = stream
       await video.current.play()
@@ -41,7 +53,7 @@ export default function Scanner({ onCode, onClose }) {
         if (value) accept(value)
       }, 250)
     }
-    start().catch(() => !closed && setError('No se pudo usar la cámara. Revise el permiso y que el sitio abra con HTTPS, o use una de las otras opciones.'))
+    start().catch(e => !closed && setError(cameraProblem(e) + ' También puede usar «Leer desde una foto».'))
     return () => { closed = true; clearInterval(timer); stream?.getTracks().forEach(t => t.stop()) }
   }, [])
 

@@ -107,6 +107,12 @@ export function Users() {
       setForm(null); load()
     })
   }
+  // Exigir la verificación o restablecer el vínculo de Telegram (si el usuario perdió su teléfono).
+  const twoFactor = body => run(async () => {
+    if (body.reset && !await confirmDialog(`¿Restablecer la verificación de ${form.username}? Perderá el vínculo con Telegram y sus sesiones se cerrarán.`, 'Restablecer')) return
+    await api(`/users/${form.id}/2fa`, { method: 'POST', body })
+    notify('Guardado'); setForm(null); load()
+  })
   const remove = async u => {
     if (await confirmDialog(`¿Eliminar el usuario ${u.username}? Se cierran sus sesiones abiertas y no se puede deshacer.`, 'Eliminar'))
       run(async () => { await api('/users/' + u.id, { method: 'DELETE' }); load() })
@@ -142,6 +148,14 @@ export function Users() {
         <Field label="Persona vinculada"><Select value={form.person_id} options={people} onChange={v => set('person_id', v)} /></Field>
         <Field label="Vigente hasta (vacío = indefinida)"><DateInput value={form.valid_until || ''} onChange={v => set('valid_until', v)} /></Field>
         {form.id && <label className="check"><input type="checkbox" checked={form.active} onChange={e => set('active', e.target.checked)} /> Usuario activo</label>}
+        <label className="check full"><input type="checkbox" checked={!!form.local_only} onChange={e => set('local_only', e.target.checked)} /> Solo puede iniciar sesión desde el propio servidor (no desde la red)</label>
+        {form.id && <div className="full tfa-admin">
+          <b>Verificación en dos pasos (Telegram)</b>
+          <span className="muted">{form.tg_2fa ? 'Activa' : form.tg_linked ? 'Vinculada, sin activar' : 'Sin vincular'}{form.tg_required && ' · exigida'}</span>
+          <div className="row wrap">
+            <button type="button" className="ghost" onClick={() => twoFactor({ required: !form.tg_required })}>{form.tg_required ? 'Dejar de exigirla' : 'Exigirla a este usuario'}</button>
+            {(form.tg_linked || form.tg_2fa) && <button type="button" className="ghost danger" onClick={() => twoFactor({ reset: true })}>Restablecer vínculo</button>}
+          </div></div>}
         {form.id && <p className="full muted">Si cambias la clave, el rol, la persona, la vigencia o lo desactivas, se cierran sus sesiones abiertas.</p>}
         <div className="full row end"><button>Guardar</button></div>
       </form>

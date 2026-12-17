@@ -11,7 +11,7 @@ import { fail, allow, confirmPassword } from './auth.js'
 import { account, saveAccounts } from './accounts.js'
 import { audit } from './audit.js'
 import { latest, monitored } from './netstatus.js'
-import { sendMail, smtpConfigured, smtpFrom } from './smtp.js'
+import { mailSender } from './mail.js'
 
 const env = process.env
 const TOKEN_FORMAT = /^\d{3,}:[\w-]{20,}$/
@@ -20,6 +20,12 @@ const TZ = env.APP_TZ || 'America/Santiago'
 const LOG_KEEP = 100, MAX_LINES = 25 // LOG_KEEP: envíos que se conservan por empresa
 
 export const alertsConfigured = () => TOKEN_FORMAT.test(account().token)
+
+// Usados por la verificación en dos pasos (twofactor.js).
+export const telegramReady = alertsConfigured
+export const sendHtml = (chat, html) => tg('sendMessage', { chat_id: chat, text: html, parse_mode: 'HTML', disable_web_page_preview: true })
+export const botUpdates = () => tg('getUpdates', { limit: 100, timeout: 0 })
+export const botName = async () => (await tg('getMe')).username
 
 async function tg(method, body = {}, token = account().token) {
   if (!TOKEN_FORMAT.test(token)) throw fail(400, 'Falta configurar el token del bot de Telegram')
@@ -43,12 +49,14 @@ const span = ms => {
 
 const plain = html => html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
 const emailList = v => String(v || '').split(/[,;\s]+/).filter(Boolean)
+const mailReady = async company => !!await mailSender(company)
 
 // Envía por cada canal configurado; cuenta como enviada si al menos uno lo logró.
 async function deliver(company, cfg, kind, html, detail, subject) {
   const jobs = []
   if (alertsConfigured() && cfg.chat_id) jobs.push(['telegram', () => tg('sendMessage', { chat_id: cfg.chat_id, text: html, parse_mode: 'HTML', disable_web_page_preview: true })])
-  if (smtpConfigured() && emailList(cfg.emails).length) jobs.push(['correo', () => sendMail({ to: emailList(cfg.emails), subject, text: plain(html) })])
+  const mailer = emailList(cfg.emails).length ? await mailSender(company) : null
+  if (mailer) jobs.push(['correo', () => mailer.send({ to: emailList(cfg.emails), subject, text: plain(html) })])
   let any = false
   for (const [channel, send] of jobs) {
     try {
@@ -67,7 +75,7 @@ async function deliver(company, cfg, kind, html, detail, subject) {
 const state = new Map()
 
 export async function evaluate(company, hosts, result) {
-  if (!alertsConfigured() && !smtpConfigured()) return
+  if (!alertsConfigured() && !await mailReady(company)) return
   const [cfg] = await q(`select a.chat_id, a.emails, a.after_fails, a.repeat_minutes, a.notify_up, c.name from alert_settings a
     join companies c on c.id = a.company_id where a.company_id = $1 and a.enabled and (a.chat_id is not null or a.emails is not null)`, [company])
   if (!cfg) return
@@ -137,10 +145,14 @@ export const EVENTS = {
   audit_purge: { label: 'Se limpió la auditoría', help: 'Un administrador borró registros de modificaciones o de sesiones.' },
   alert_config: { label: 'Cambiaron las alertas de red', help: 'Alguien modificó la configuración de alertas o encendió/apagó un aviso. Muestra el valor anterior, el nuevo y el usuario.' },
   sessions_closed: { label: 'Se cerraron las sesiones abiertas', help: 'Un administrador sacó del sistema a los demás usuarios.' },
+  cert_renewed: { label: 'Se renovó el certificado SSL', help: 'Cuando el sistema (o un administrador) renueva el certificado propio, y si hay que reinstalarlo en los equipos.' },
   restart: { label: 'Se reinició el servicio', help: 'Un administrador reinició el sistema desde la pantalla.' },
   weekly_deliveries: { label: 'Reporte semanal · insumos entregados', weekday: 1, time: '07:00', help: 'Resumen por área de lo entregado la semana anterior.', email: false, report: true },
   weekly_stock: { label: 'Reporte semanal · stock del inventario', weekday: 1, time: '07:15', help: 'Insumos (primero los que están bajo el mínimo) y equipos disponibles.', email: false, report: true },
-  backup_error: { label: 'Un respaldo falló o quedó incompleto', help: 'Automático o manual: avisa si la base de datos o el código no se pudieron respaldar.' }
+  backup_error: { label: 'Un respaldo falló o quedó incompleto', help: 'Automático o manual: avisa si la base de datos o el código no se pudieron respaldar.' },
+  ticket_new: { label: 'Ticket nuevo', help: 'Cuando entra un ticket por correo o lo crea alguien que no es de TI.' },
+  ticket_reply: { label: 'Respuesta de quien solicita', help: 'Cuando quien pidió ayuda agrega un mensaje a su ticket.', email: false },
+  ticket_overdue: { label: 'Ticket vencido', help: 'Cuando un ticket nuevo o en proceso pasa su plazo.' }
 }
 
 // Día (1 = lunes … 7 = domingo) y hora de cada reporte en una empresa; sin cambios rigen los de EVENTS.
@@ -155,7 +167,7 @@ const ruleDefault = event => ({ telegram: true, email: EVENTS[event]?.email !== 
 
 // Con «company» va solo a esa empresa. Devuelve true si salió por algún canal.
 export async function announce(event, html, subject, detail, company = null) {
-  if (!EVENTS[event] || (!alertsConfigured() && !smtpConfigured())) return false
+  if (!EVENTS[event] || (!alertsConfigured() && !await mailReady(company))) return false
   let sent = false
   const all = await q(`select a.company_id, a.chat_id, a.emails from alert_settings a where a.enabled and (a.chat_id is not null or a.emails is not null)`)
   for (const cfg of all) {
@@ -204,7 +216,7 @@ const ruleOf = async (company, event) =>
   (await q('select telegram, email from alert_rules where company_id = $1 and event = $2', [company, event]))[0] || ruleDefault(event)
 
 async function announceConfig(company, user, configs, rules, changes) {
-  if (!alertsConfigured() && !smtpConfigured()) return
+  if (!alertsConfigured() && !await mailReady(company)) return
   const chats = rules.some(r => r.telegram) ? [...new Set(configs.map(c => c.chat_id).filter(Boolean))] : []
   const emails = rules.some(r => r.email) ? [...new Set(configs.flatMap(c => emailList(c.emails)))].join(', ') : ''
   if (!chats.length && !emails) return
@@ -218,6 +230,19 @@ async function announceConfig(company, user, configs, rules, changes) {
 }
 const notifyConfig = (...args) => announceConfig(...args).catch(e => console.error('No se pudo avisar el cambio de alertas:', e.message))
 
+// Cambio de una cuenta de envío (bot o correo): se avisa a todas las empresas ANTES de reemplazarla, así no
+// se puede desviar en silencio; si no había ningún canal, se avisa después con el nuevo.
+export async function announceChange(user, changes, apply) {
+  const targets = await q('select company_id, chat_id, emails, enabled from alert_settings where chat_id is not null or emails is not null')
+  const tell = async () => {
+    for (const t of targets) await notifyConfig(t.company_id, user, [t], [await ruleOf(t.company_id, 'alert_config')], changes)
+  }
+  const hadChannel = alertsConfigured() || await mailReady()
+  if (hadChannel) await tell()
+  await apply()
+  if (!hadChannel) await tell()
+}
+
 export const announceSessionsClosed = (username, n) => announce('sessions_closed',
   `🔒 <b>Sesiones cerradas</b> · ${clock(Date.now())}\n${esc(username)} cerró ${n} sesión(es) abiertas.`, '🔒 Sesiones cerradas', username + ': ' + n + ' sesión(es)')
 
@@ -227,9 +252,11 @@ export const announceRestart = username => announce('restart',
 const mb = n => n ? (n / 1048576).toFixed(1) + ' MB' : '—'
 export async function announceBackup(b) {
   const when = clock(b.created_at || Date.now())
-  if (b.status !== 'ok') {
-    return announce('backup_error', `⚠️ <b>Respaldo ${b.mode === 'auto' ? 'automático' : 'manual'} con errores</b> · ${when}\n${b.status === 'error' ? 'No se pudo respaldar nada.' : 'Quedó incompleto.'}\n${esc(b.error || '')}${b.username ? `\nCreado por ${esc(b.username)}` : ''}`,
-      '⚠️ Respaldo con errores', b.error || b.status)
+  const unsent = b.remote_status === 'error' ? `Servidor externo: ${b.remote_error || 'no se pudo enviar'}` : ''
+  if (b.status !== 'ok' || unsent) {
+    const head = b.status === 'error' ? 'No se pudo respaldar nada.' : b.status === 'parcial' ? 'Quedó incompleto.' : 'El respaldo se hizo, pero no se pudo enviar al servidor externo.'
+    return announce('backup_error', `⚠️ <b>Respaldo ${b.mode === 'auto' ? 'automático' : 'manual'} con errores</b> · ${when}\n${head}\n${esc([b.error, unsent].filter(Boolean).join(' · '))}${b.username ? `\nCreado por ${esc(b.username)}` : ''}`,
+      '⚠️ Respaldo con errores', [b.error, unsent].filter(Boolean).join(' · ') || b.status)
   }
   const files = `Base de datos: ${mb(b.db_size)}\nCódigo: ${mb(b.code_size)}\nArchivos subidos: ${mb(b.files_size)}`
   return b.mode === 'auto'
@@ -255,7 +282,8 @@ export function alertRoutes(app, wrap) {
     for (const r of rules) if (r.report) Object.assign(r, await reportSchedule(req.company, r.event))
     const a = account()
     const accounts = { telegram: a.tokenFrom, smtp: a.smtpFrom, smtp_user: a.smtpFrom ? a.smtpUser : '', error: a.error }
-    res.json({ ...v, rules, emails: v.emails || '', configured: alertsConfigured(), bot, error, email_configured: smtpConfigured(), email_from: smtpConfigured() ? smtpFrom() : null, accounts })
+    const mailer = await mailSender(req.company)
+    res.json({ ...v, rules, emails: v.emails || '', configured: alertsConfigured(), bot, error, email_configured: !!mailer, email_from: mailer?.email || null, accounts })
   }))
   app.put('/api/alert-settings', ADMIN, wrap(async (req, res) => {
     const b = req.body || {}
@@ -347,14 +375,7 @@ export function alertRoutes(app, wrap) {
     }
     if (!changes.length) throw fail(400, 'No hay nada que cambiar')
     // El aviso sale con las cuentas ANTERIORES, antes de reemplazarlas: así no se puede desviar en silencio.
-    const targets = await q('select company_id, chat_id, emails, enabled from alert_settings where chat_id is not null or emails is not null')
-    const tell = async () => {
-      for (const t of targets) await notifyConfig(t.company_id, req.user.username, [t], [await ruleOf(t.company_id, 'alert_config')], changes)
-    }
-    const hadChannel = alertsConfigured() || smtpConfigured()
-    if (hadChannel) await tell()
-    await saveAccounts(update)
-    if (!hadChannel) await tell()
+    await announceChange(req.user.username, changes, () => saveAccounts(update))
     await audit(req, 'Modificó', 'Alertas de red', 'Cuentas de envío', changes)
     res.json({ ok: true })
   }))

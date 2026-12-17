@@ -4,7 +4,12 @@
 import { q, tx } from './db.js'
 import { fail, allow } from './auth.js'
 import { audit } from './audit.js'
+import fs from 'node:fs'
+import path from 'node:path'
 import { notifyRequester } from './mail.js'
+import { announce } from './alerts.js'
+import { categoryPath, categoryIds, categoryActive } from './entities.js'
+import { UPLOADS, MAX_ATTACHMENT, MAX_PER_TICKET, cleanName, countAttachments, saveAttachment, removeFiles } from './attachments.js'
 
 export const STATUSES = ['nuevo', 'en proceso', 'pendiente', 'resuelto', 'cerrado']
 export const OPEN = ['nuevo', 'en proceso', 'pendiente']
@@ -14,6 +19,10 @@ export const CHANNELS = ['web', 'correo', 'telefono', 'presencial']
 // Horas para resolver según la prioridad; el plazo corre desde que se crea el ticket.
 export const SLA_HOURS = { critica: 4, alta: 8, media: 24, baja: 72 }
 const MODULE = 'Tickets'
+
+// Plazos de la empresa (Mantenedores → Mesa de ayuda); lo que no se ha cambiado usa SLA_HOURS.
+export const slaFor = async (company, run = q) => ({ ...SLA_HOURS,
+  ...Object.fromEntries((await run('select priority, hours from ticket_sla where company_id = $1', [company])).map(r => [r.priority, r.hours])) })
 
 const isStaff = u => ['admin', 'ti'].includes(u.role)
 const int = (v, label) => { const n = Number(v); if (!Number.isInteger(n) || n <= 0) throw fail(400, `${label} inválido`); return n }
@@ -27,10 +36,10 @@ const text = (v, max, label, required = false) => {
 const tags = v => [...new Set((Array.isArray(v) ? v : String(v ?? '').split(','))
   .map(t => String(t).trim().toLowerCase().replace(/\s+/g, '-').slice(0, 30)).filter(Boolean))].slice(0, 10)
 
-const SELECT = `select t.*, coalesce(p.name, t.source_name, t.source_email) as requester, a.code as asset, c.name as category, coalesce(ap.name, au.username) as assignee,
+const SELECT = `select t.*, g.name as group_name, coalesce(p.name, t.source_name, t.source_email) as requester, a.code as asset, ${categoryPath('c')} as category, ${categoryIds('c')} as category_ids, coalesce(ap.name, au.username) as assignee,
     (t.status in ('nuevo','en proceso','pendiente') and t.due_at is not null and t.due_at < now()) as overdue
   from tickets t left join people p on p.id = t.requester_id left join assets a on a.id = t.asset_id
-  left join ticket_categories c on c.id = t.category_id left join users au on au.id = t.assignee_id left join people ap on ap.id = au.person_id`
+  left join ticket_groups g on g.id = t.group_id left join ticket_categories c on c.id = t.category_id left join users au on au.id = t.assignee_id left join people ap on ap.id = au.person_id`
 
 // Cada persona ve sus propios tickets; el equipo de TI ve todos.
 const visible = (req, alias = 't') => isStaff(req.user) ? '' : ` and ${alias}.requester_id = ${Number(req.user.person_id) || 0}`
@@ -48,31 +57,134 @@ async function check(run, table, id, company, label) {
   return Number(id)
 }
 
-async function agent(run, id, company) {
+// Quién puede atender tickets: TI, o un usuario con un perfil que incluya Tickets.
+const AGENT = "(u.role in ('admin','ti') or exists (select 1 from profiles pr where pr.id = u.profile_id and pr.perms ? 'tickets'))"
+const members = async (run, group) => (await run('select user_id from ticket_group_members where group_id = $1', [group])).map(r => r.user_id)
+
+// Con un grupo elegido, el responsable debe ser de ese grupo.
+async function agent(run, id, company, group = null) {
   if (id == null) return null
-  const [u] = await run("select id from users where id = $1 and company_id = $2 and active and role in ('admin','ti')", [int(id, 'Responsable'), company])
+  const [u] = await run(`select u.id from users u where u.id = $1 and u.company_id = $2 and u.active and ${AGENT}`, [int(id, 'Responsable'), company])
   if (!u) throw fail(400, 'Responsable inválido')
+  if (group && !(await members(run, group)).includes(u.id)) throw fail(400, 'El responsable no pertenece al grupo')
   return u.id
+}
+
+const activeGroup = async (run, id, company) => {
+  if (id == null || id === '') return null
+  const [g] = await run('select id from ticket_groups where id = $1 and company_id = $2 and active', [int(id, 'Grupo'), company])
+  if (!g) throw fail(400, 'Grupo: referencia inválida')
+  return g.id
 }
 
 const event = (run, req, ticket, kind, body, { internal = false, meta = null } = {}) =>
   run('insert into ticket_events(company_id, ticket_id, kind, internal, user_id, author, body, meta) values ($1,$2,$3,$4,$5,$6,$7,$8)',
     [req.company, ticket, kind, internal, req.user.id, req.user.username, body, meta && JSON.stringify(meta)])
 
-const label = { status: 'Estado', priority: 'Prioridad', kind: 'Tipo', category_id: 'Categoría', assignee_id: 'Responsable', asset_id: 'Equipo', requester_id: 'Solicitante', title: 'Asunto', tags: 'Etiquetas' }
+const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+// Aviso a TI de lo que hace quien solicita; el envío corre aparte y no demora la respuesta.
+const tell = (req, event, title, number, subject) => announce(event, `${title} #${number}\n${esc(subject)}\nDe: ${esc(req.user.username)}`,
+  `${title.replace(/<[^>]+>/g, '')} #${number}: ${subject}`, `#${number} · ${subject}`, req.company).catch(e => console.error('No se pudo avisar el ticket:', e.message))
+
+// Avisa una sola vez cada ticket que se pasa del plazo (solo los vencidos en las últimas 24 horas).
+async function overdueRound() {
+  const late = await q(`update tickets set overdue_notified_at = now() where status in ('nuevo','en proceso') and due_at < now() and due_at > now() - interval '1 day'
+    and (overdue_notified_at is null or overdue_notified_at < due_at) returning id`)
+  for (const { id } of late) {
+    const [t] = await q(`${SELECT} where t.id = $1`, [id])
+    if (!t) continue
+    const prio = { baja: '🟢 Baja', media: '🟡 Media', alta: '🟠 Alta', critica: '🔴 Crítica' }[t.priority] || t.priority
+    const due = new Date(t.due_at).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short', timeZone: process.env.TZ || 'America/Santiago' })
+    const lines = [['Solicitante', t.requester || 'Sin solicitante'], ['Gravedad', prio], ['Estado', t.status], ['Responsable', t.assignee || 'Sin asignar'], ['Venció', due]]
+    await announce('ticket_overdue', `⏰ <b>Ticket vencido #${t.number}</b>\n<b>${esc(t.title)}</b>\n\n${lines.map(([k, v]) => `<b>${k}:</b> ${esc(v)}`).join('\n')}`,
+      `⏰ Ticket vencido #${t.number}: ${t.title} · Solicitante: ${t.requester || '-'} · Gravedad: ${t.priority}`, `#${t.number} · ${t.title}`, t.company_id)
+  }
+}
+
+const label = { status: 'Estado', priority: 'Prioridad', kind: 'Tipo', category_id: 'Categoría', assignee_id: 'Responsable', group_id: 'Grupo', asset_id: 'Equipo', requester_id: 'Solicitante', title: 'Asunto', tags: 'Etiquetas' }
+
+const agents = (company, run = q) => run(`select u.id, coalesce(p.name, u.username) as name from users u left join people p on p.id = u.person_id
+  where u.company_id = $1 and u.active and ${AGENT} order by 2`, [company])
+const groups = (company, onlyActive = false) => q(`select g.id, g.name, g.active, coalesce(array_agg(m.user_id) filter (where m.user_id is not null), '{}') as members,
+    (select count(*)::int from tickets t where t.group_id = g.id and t.status in ('nuevo','en proceso','pendiente')) as open
+  from ticket_groups g left join ticket_group_members m on m.group_id = g.id where g.company_id = $1${onlyActive ? ' and g.active' : ''} group by g.id order by g.name`, [company])
 
 export function ticketRoutes(app, wrap) {
   const IT = allow('admin', 'ti')
+
+  const sweep = () => overdueRound().catch(e => console.error('No se pudieron avisar los tickets vencidos:', e.message))
+  setTimeout(sweep, 30_000).unref()
+  setInterval(sweep, 5 * 60_000).unref()
 
   // Datos para los formularios y filtros.
   app.get('/api/helpdesk/meta', wrap(async (req, res) => {
     const staff = isStaff(req.user)
     res.json({
-      statuses: STATUSES, priorities: PRIORITIES, kinds: KINDS, channels: CHANNELS, sla: SLA_HOURS,
-      categories: await q('select id, name from ticket_categories where company_id = $1 and active order by name', [req.company]),
-      agents: staff ? await q(`select u.id, coalesce(p.name, u.username) as name from users u left join people p on p.id = u.person_id
-        where u.company_id = $1 and u.active and u.role in ('admin','ti') order by 2`, [req.company]) : []
+      statuses: STATUSES, priorities: PRIORITIES, kinds: KINDS, channels: CHANNELS,
+      replies: staff ? await q('select id, name, body from ticket_replies where company_id = $1 and active order by name', [req.company]) : [],
+      categories: await q(`select id, name from (select c.id, ${categoryPath('c')} as name, ${categoryActive('c')} as ok from ticket_categories c where c.company_id = $1) x where ok order by name`, [req.company]),
+      agents: staff ? await agents(req.company) : [],
+      groups: staff ? await groups(req.company, true) : [],
+      my_groups: staff ? (await q('select group_id from ticket_group_members where user_id = $1', [req.user.id])).map(r => r.group_id) : []
     })
+  }))
+
+  // Grupos de trabajo (Mantenedores → Mesa de ayuda → Grupos). Un usuario puede estar en varios.
+  const groupData = async (req, run, id = 0) => {
+    const name = text(req.body.name, 80, 'Nombre', true)
+    if ((await run('select 1 from ticket_groups where company_id = $1 and lower(name) = lower($2) and id <> $3', [req.company, name, id])).length) throw fail(400, 'Ya hay un grupo con ese nombre')
+    const ids = [...new Set((Array.isArray(req.body.members) ? req.body.members : []).map(Number))]
+    const valid = new Set((await agents(req.company, run)).map(a => a.id))
+    if (ids.length > 200 || ids.some(i => !valid.has(i))) throw fail(400, 'Integrantes: usuario inválido')
+    return { name, ids, active: req.body.active !== false }
+  }
+  const saveMembers = async (run, group, ids) => {
+    await run('delete from ticket_group_members where group_id = $1', [group])
+    for (const u of ids) await run('insert into ticket_group_members(group_id, user_id) values ($1,$2)', [group, u])
+  }
+  app.get('/api/helpdesk-groups', IT, wrap(async (req, res) => res.json({ groups: await groups(req.company), agents: await agents(req.company) })))
+  app.post('/api/helpdesk-groups', IT, wrap(async (req, res) => {
+    await tx(async run => {
+      const d = await groupData(req, run)
+      const [g] = await run('insert into ticket_groups(company_id, name, active) values ($1,$2,$3) returning id', [req.company, d.name, d.active])
+      await saveMembers(run, g.id, d.ids)
+      await audit(req, 'Creó', MODULE, `Grupo ${d.name}`, [{ field: 'Integrantes', before: '', after: String(d.ids.length) }], run)
+    })
+    res.json({ ok: true })
+  }))
+  app.put('/api/helpdesk-groups/:id', IT, wrap(async (req, res) => {
+    await tx(async run => {
+      const id = int(req.params.id, 'Grupo')
+      const [old] = await run('select name, active from ticket_groups where id = $1 and company_id = $2', [id, req.company])
+      if (!old) throw fail(404, 'No existe')
+      const before = await members(run, id), d = await groupData(req, run, id)
+      await run('update ticket_groups set name = $1, active = $2 where id = $3', [d.name, d.active, id])
+      await saveMembers(run, id, d.ids)
+      const names = new Map((await agents(req.company, run)).map(a => [a.id, a.name]))
+      const list = ids => ids.map(i => names.get(i) || '(usuario)').join(', ') || '(ninguno)'
+      const changes = [old.name !== d.name && { field: 'Nombre', before: old.name, after: d.name }, old.active !== d.active && { field: 'Activo', before: old.active ? 'Sí' : 'No', after: d.active ? 'Sí' : 'No' },
+        [...before].sort().join() !== [...d.ids].sort().join() && { field: 'Integrantes', before: list(before), after: list(d.ids) }].filter(Boolean)
+      if (changes.length) await audit(req, 'Modificó', MODULE, `Grupo ${d.name}`, changes, run)
+    })
+    res.json({ ok: true })
+  }))
+  app.delete('/api/helpdesk-groups/:id', IT, wrap(async (req, res) => {
+    // Los tickets del grupo quedan sin grupo; su historial no se pierde.
+    const [g] = await q('delete from ticket_groups where id = $1 and company_id = $2 returning name', [int(req.params.id, 'Grupo'), req.company])
+    if (g) await audit(req, 'Eliminó', MODULE, `Grupo ${g.name}`)
+    res.json({ ok: true })
+  }))
+
+  app.get('/api/helpdesk-sla', IT, wrap(async (req, res) => res.json(await slaFor(req.company))))
+  app.put('/api/helpdesk-sla', IT, wrap(async (req, res) => {
+    const hours = PRIORITIES.map(p => Number(req.body?.[p]))
+    if (hours.some(h => !Number.isInteger(h) || h < 1 || h > 2160)) throw fail(400, 'Cada plazo debe ser de 1 a 2160 horas')
+    const before = await slaFor(req.company)
+    for (const [i, p] of PRIORITIES.entries())
+      await q('insert into ticket_sla(company_id, priority, hours) values ($1,$2,$3) on conflict (company_id, priority) do update set hours = excluded.hours', [req.company, p, hours[i]])
+    const changes = PRIORITIES.map((p, i) => before[p] !== hours[i] && { field: 'Prioridad ' + p, before: before[p] + ' h', after: hours[i] + ' h' }).filter(Boolean)
+    if (changes.length) await audit(req, 'Modificó', MODULE, 'Plazos de atención', changes)
+    res.json({ ok: true })
   }))
 
   app.get('/api/helpdesk', wrap(async (req, res) =>
@@ -82,7 +194,39 @@ export function ticketRoutes(app, wrap) {
     const t = await load(req, int(req.params.id, 'Ticket'))
     const events = await q(`select id, at, kind, internal, author, body, meta from ticket_events
       where ticket_id = $1 and company_id = $2${isStaff(req.user) ? '' : ' and not internal'} order by at, id`, [t.id, req.company])
-    res.json({ ticket: t, events })
+    const files = await q(`select id, name, size, internal, author, created_at from ticket_attachments
+      where ticket_id = $1 and company_id = $2${isStaff(req.user) ? '' : ' and not internal'} order by id`, [t.id, req.company])
+    const articles = isStaff(req.user) ? await q('select a.id, a.title from ticket_articles x join articles a on a.id = x.article_id where x.ticket_id = $1 order by x.at', [t.id]) : []
+    res.json({ ticket: t, events, files, articles })
+  }))
+
+  // El archivo llega tal cual en el cuerpo (ver index.js: estas rutas no pasan por el lector de JSON).
+  app.post('/api/helpdesk/:id/attachments', wrap(async (req, res) => {
+    const t = await load(req, int(req.params.id, 'Ticket'))
+    if (t.status === 'cerrado') throw fail(400, 'El ticket está cerrado')
+    const name = cleanName(req.query.name)
+    const limit = `Cada adjunto puede pesar hasta ${MAX_ATTACHMENT / 1048576} MB`
+    if (Number(req.headers['content-length']) > MAX_ATTACHMENT) throw fail(413, limit)
+    if (await countAttachments(t.id) >= MAX_PER_TICKET) throw fail(400, `Un ticket admite hasta ${MAX_PER_TICKET} adjuntos`)
+    const chunks = []
+    let size = 0
+    for await (const chunk of req) {
+      if ((size += chunk.length) > MAX_ATTACHMENT) throw fail(413, limit)
+      chunks.push(chunk)
+    }
+    if (!size) throw fail(400, 'El archivo está vacío')
+    await saveAttachment({ company: req.company, ticket: t.id, name, data: Buffer.concat(chunks), internal: isStaff(req.user) && req.query.internal === '1', userId: req.user.id, author: req.user.username })
+    await q('update tickets set updated_at = now() where id = $1', [t.id])
+    await audit(req, 'Subió', MODULE, `#${t.number} · ${name}`)
+    res.json({ ok: true })
+  }))
+
+  app.get('/api/helpdesk/:id/attachments/:file', wrap(async (req, res) => {
+    const t = await load(req, int(req.params.id, 'Ticket'))
+    const [f] = await q(`select name, stored from ticket_attachments where id = $1 and ticket_id = $2 and company_id = $3${isStaff(req.user) ? '' : ' and not internal'}`,
+      [int(req.params.file, 'Adjunto'), t.id, req.company])
+    if (!f || !fs.existsSync(path.join(UPLOADS, f.stored))) throw fail(404, 'No existe')
+    res.type('application/octet-stream').download(path.join(UPLOADS, f.stored), f.name)
   }))
 
   app.post('/api/helpdesk', wrap(async (req, res) => {
@@ -92,17 +236,19 @@ export function ticketRoutes(app, wrap) {
       const requester = staff && b.requester_id ? await check(run, 'people', b.requester_id, req.company, 'Solicitante') : req.user.person_id
       if (!requester) throw fail(400, staff ? 'Indique quién solicita' : 'Su usuario no está vinculado a una persona')
       const priority = oneOf(b.priority || 'media', PRIORITIES, 'Prioridad')
+      const group = staff ? await activeGroup(run, b.group_id, req.company) : null
       const [{ n }] = await run('select coalesce(max(number), 0) + 1 as n from tickets where company_id = $1', [req.company])
-      const [t] = await run(`insert into tickets(company_id, number, title, description, kind, priority, category_id, requester_id, asset_id, assignee_id, channel, tags, due_at)
-        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now() + make_interval(hours => $13)) returning id, number`, [
+      const [t] = await run(`insert into tickets(company_id, number, title, description, kind, priority, category_id, requester_id, asset_id, assignee_id, channel, tags, due_at, group_id)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now() + make_interval(hours => $13), $14) returning id, number`, [
         req.company, n, text(b.title, 200, 'Asunto', true), text(b.description, 5000, 'Descripción'), oneOf(b.kind || 'incidente', KINDS, 'Tipo'), priority,
         await check(run, 'ticket_categories', b.category_id, req.company, 'Categoría'), requester,
-        staff ? await check(run, 'assets', b.asset_id, req.company, 'Equipo') : null, staff ? await agent(run, b.assignee_id, req.company) : null,
-        staff ? oneOf(b.channel || 'web', CHANNELS, 'Canal') : 'web', staff ? tags(b.tags) : [], SLA_HOURS[priority]])
+        staff ? await check(run, 'assets', b.asset_id, req.company, 'Equipo') : null, staff ? await agent(run, b.assignee_id, req.company, group) : null,
+        staff ? oneOf(b.channel || 'web', CHANNELS, 'Canal') : 'web', staff ? tags(b.tags) : [], (await slaFor(req.company, run))[priority], group])
       await event(run, req, t.id, 'creación', null)
       await audit(req, 'Creó', MODULE, `#${t.number} · ${String(b.title).trim().slice(0, 80)}`, [], run)
       return t
     })
+    if (!staff) tell(req, 'ticket_new', '🎫 <b>Ticket nuevo</b>', out.number, String(b.title).trim().slice(0, 200))
     res.json(out)
   }))
 
@@ -110,8 +256,9 @@ export function ticketRoutes(app, wrap) {
   app.post('/api/helpdesk/:id/reply', wrap(async (req, res) => {
     const staff = isStaff(req.user), id = int(req.params.id, 'Ticket')
     const body = text(req.body.body, 5000, 'Mensaje', true), internal = staff && !!req.body.internal
+    let ticket = null
     await tx(async run => {
-      const t = await load(req, id, run)
+      const t = ticket = await load(req, id, run)
       if (t.status === 'cerrado') throw fail(400, 'El ticket está cerrado: abra uno nuevo')
       await event(run, req, id, internal ? 'nota' : 'respuesta', body, { internal })
       let status = t.status
@@ -124,6 +271,7 @@ export function ticketRoutes(app, wrap) {
     })
     // La respuesta de TI llega también al correo de quien solicitó (si el envío está activado).
     if (staff && !internal) notifyRequester(req.company, id, body)
+    if (!staff) tell(req, 'ticket_reply', '💬 <b>Respuesta en un ticket</b>', ticket.number, ticket.title)
     res.json({ ok: true })
   }))
 
@@ -143,7 +291,11 @@ export function ticketRoutes(app, wrap) {
         if (b.kind !== undefined) set.kind = oneOf(b.kind, KINDS, 'Tipo')
         if (b.title !== undefined) set.title = text(b.title, 200, 'Asunto', true)
         if (b.category_id !== undefined) set.category_id = await check(run, 'ticket_categories', b.category_id || null, req.company, 'Categoría')
-        if (b.assignee_id !== undefined) set.assignee_id = await agent(run, b.assignee_id || null, req.company)
+        if (b.group_id !== undefined) set.group_id = await activeGroup(run, b.group_id, req.company)
+        const group = 'group_id' in set ? set.group_id : t.group_id
+        if (b.assignee_id !== undefined) set.assignee_id = await agent(run, b.assignee_id || null, req.company, group)
+        // Si el grupo cambia y quien atendía no es de él, el ticket queda sin responsable.
+        else if ('group_id' in set && group && t.assignee_id && !(await members(run, group)).includes(t.assignee_id)) set.assignee_id = null
         if (b.asset_id !== undefined) set.asset_id = await check(run, 'assets', b.asset_id || null, req.company, 'Equipo')
         if (b.requester_id !== undefined) set.requester_id = await check(run, 'people', b.requester_id, req.company, 'Solicitante')
         if (b.tags !== undefined) set.tags = tags(b.tags)
@@ -157,7 +309,7 @@ export function ticketRoutes(app, wrap) {
       if (set.priority && set.priority !== t.priority) { extra.push('due_at = now() + make_interval(hours => $' + (Object.keys(set).length + 3) + ')') }
       const cols = Object.keys(set)
       const params = [...cols.map(k => set[k]), id, req.company]
-      if (extra.length) params.push(SLA_HOURS[set.priority])
+      if (extra.length) params.push((await slaFor(req.company, run))[set.priority])
       const dueIdx = params.length
       const sql = [...cols.map((k, i) => `${k} = $${i + 1}`), 'updated_at = now()',
         set.status === 'resuelto' ? 'resolved_at = now()' : set.status && set.status !== 'cerrado' ? 'resolved_at = null' : null,
@@ -167,7 +319,8 @@ export function ticketRoutes(app, wrap) {
       // Cada cambio queda en el hilo; solo el estado y el responsable los ve también quien solicita.
       const names = async (key, v) => {
         if (v == null) return null
-        if (key === 'category_id') return (await run('select name from ticket_categories where id = $1', [v]))[0]?.name
+        if (key === 'category_id') return (await run(`select ${categoryPath('c')} as name from ticket_categories c where c.id = $1`, [v]))[0]?.name
+        if (key === 'group_id') return (await run('select name from ticket_groups where id = $1', [v]))[0]?.name
         if (key === 'assignee_id') return (await run('select coalesce(p.name, u.username) as n from users u left join people p on p.id = u.person_id where u.id = $1', [v]))[0]?.n
         if (key === 'asset_id') return (await run('select code from assets where id = $1', [v]))[0]?.code
         if (key === 'requester_id') return (await run('select name from people where id = $1', [v]))[0]?.name
@@ -185,7 +338,10 @@ export function ticketRoutes(app, wrap) {
   }))
 
   app.delete('/api/helpdesk/:id', allow('admin'), wrap(async (req, res) => {
-    const [t] = await q('delete from tickets where id = $1 and company_id = $2 returning number, title', [int(req.params.id, 'Ticket'), req.company])
+    const id = int(req.params.id, 'Ticket')
+    const files = await q('select stored from ticket_attachments where ticket_id = $1 and company_id = $2', [id, req.company])
+    const [t] = await q('delete from tickets where id = $1 and company_id = $2 returning number, title', [id, req.company])
+    if (t) removeFiles(files)
     if (t) await audit(req, 'Eliminó', MODULE, `#${t.number} · ${t.title.slice(0, 80)}`)
     res.json({ ok: true })
   }))

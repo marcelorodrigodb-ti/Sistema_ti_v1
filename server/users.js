@@ -6,12 +6,12 @@ import { checkRef, formatRut } from './crud.js'
 
 const ROLES = ['admin', 'ti', 'rrhh', 'jefe', 'usuario', 'lectura']
 const TEXT = (v, max) => String(v ?? '').trim().slice(0, max) || null
-const LABELS = { first_names: 'Nombres', last_name: 'Primer apellido', second_last_name: 'Segundo apellido', rut: 'RUT', email: 'Correo', phone_code: 'Código de país', phone: 'Teléfono', valid_until: 'Vigente hasta', role: 'Rol', profile_id: 'Perfil', active: 'Activo', person_id: 'Persona vinculada' }
+const LABELS = { local_only: 'Solo desde el servidor', first_names: 'Nombres', last_name: 'Primer apellido', second_last_name: 'Segundo apellido', rut: 'RUT', email: 'Correo', phone_code: 'Código de país', phone: 'Teléfono', valid_until: 'Vigente hasta', role: 'Rol', profile_id: 'Perfil', active: 'Activo', person_id: 'Persona vinculada' }
 // Si cambia alguno de estos (o la clave), el usuario tiene que volver a ingresar.
-const ACCESS = ['role', 'profile_id', 'active', 'person_id', 'valid_until']
+const ACCESS = ['role', 'profile_id', 'active', 'person_id', 'valid_until', 'local_only']
 const FIELDS = `id, username, role, person_id, active, first_names, last_name, second_last_name, rut, email, phone_code, phone, valid_until::text as valid_until,
   coalesce(valid_until < current_date, false) as expired,
-  profile_id, (select name from profiles p where p.id = users.profile_id) as profile`
+  profile_id, (select name from profiles p where p.id = users.profile_id) as profile, tg_required, tg_2fa, (tg_chat_id is not null) as tg_linked, local_only`
 
 async function clean(body, id, company) {
   if (!ROLES.includes(body.role)) throw fail(400, 'Rol inválido')
@@ -23,7 +23,7 @@ async function clean(body, id, company) {
     profile_id: profile, role: profile ? 'usuario' : body.role, person_id: Number(body.person_id) || null, active: body.active !== false,
     first_names: TEXT(body.first_names, 80), last_name: TEXT(body.last_name, 60), second_last_name: TEXT(body.second_last_name, 60), rut: null,
     email: TEXT(body.email, 120)?.toLowerCase() ?? null, phone_code: null, phone: TEXT(body.phone, 30),
-    valid_until: TEXT(body.valid_until, 10)
+    valid_until: TEXT(body.valid_until, 10), local_only: !!body.local_only
   }
   if (TEXT(body.rut, 20)) u.rut = formatRut(String(body.rut))
   if (u.rut && (await q('select 1 from users where rut = $1 and id <> $2', [u.rut, id])).length) throw fail(400, 'Ya hay un usuario con ese RUT')

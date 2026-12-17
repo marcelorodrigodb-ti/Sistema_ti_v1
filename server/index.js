@@ -16,13 +16,17 @@ import { switchRoutes } from './switches.js'
 import { reportRoutes } from './reports.js'
 import { documentRoutes } from './documents.js'
 import { backupRoutes, startBackups } from './backups.js'
+import { migrationRoutes } from './migration.js'
 import { deliveryRoutes, removeVoided, recipient, voidable, markVoided, author, areaHead, listDocs } from './deliveries.js'
 import { monitorRoutes, startMonitor } from './monitor.js'
 import { ticketRoutes, OPEN } from './tickets.js'
 import { mailRoutes, startMail } from './mail.js'
-import { alertRoutes, announceAuditPurge, announceSessionsClosed } from './alerts.js'
+import { UPLOADS } from './attachments.js'
+import { alertRoutes, announceAuditPurge, announceSessionsClosed, announce } from './alerts.js'
 import { exportRoutes } from './export.js'
 import { userRoutes } from './users.js'
+import * as certs from './certs.js'
+import { twoFactorRoutes, start as startSecondFactor, finishLogin } from './twofactor.js'
 import { profileRoutes } from './permissions.js'
 import { startReports, sendReport, REPORTS } from './weekly.js'
 import { restartRoutes } from './restart.js'
@@ -34,7 +38,6 @@ const { fail, allow, session, newPasswordHash } = auth
 const IT = allow('admin', 'ti')
 const wrap = fn => (req, res, next) => fn(req, res).catch(next)
 const int = (v, label) => { const n = Number(v); if (!Number.isInteger(n)) throw fail(400, `${label} inválido`); return n }
-const UPLOADS = path.resolve(process.env.DB_DRIVER === 'pglite' ? 'storage/demo-files' : 'storage/files')
 
 await init().catch(e => {
   console.error(`No se pudo conectar a la base de datos: ${e.message}\nRevise PGHOST, PGUSER y PGPASSWORD en el archivo .env`)
@@ -64,6 +67,19 @@ const HEADERS = {
 // Con HTTPS, el navegador recuerda que este sitio solo se abre cifrado.
 app.use((req, res, next) => { res.set(HEADERS); if (req.secure || useTls) res.set('Strict-Transport-Security', 'max-age=31536000'); next() })
 app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next() })
+// Respuestas JSON de más de 1 KB comprimidas (listas de tickets, equipos, auditoría...): menos datos por la red, sobre todo en celulares.
+const gzip = promisify(zlib.gzip)
+app.use('/api', (req, res, next) => {
+  const send = res.json.bind(res)
+  res.json = body => {
+    if (!req.acceptsEncodings('gzip') || res.headersSent) return send(body)
+    const text = JSON.stringify(body)
+    if (text === undefined || text.length < 1024) return send(body)
+    gzip(text).then(data => res.set({ 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' }).type('json').send(data), next)
+    return res
+  }
+  next()
+})
 // Antes de iniciar sesión solo se aceptan cuerpos pequeños.
 const smallJson = express.json({ limit: '20kb' }), bigJson = express.json({ limit: '3mb' })
 
@@ -90,8 +106,8 @@ app.post('/api/setup', smallJson, wrap(async (req, res) => {
 }))
 
 // Certificado raíz (solo la parte pública) para instalar en los equipos cliente.
-const CA = 'certs/ca.crt'
-const useTls = process.env.DB_DRIVER !== 'pglite' && fs.existsSync('certs/server.key')
+const CA = path.join(certs.DIR, 'ca.crt')
+const useTls = process.env.DB_DRIVER !== 'pglite' && fs.existsSync(path.join(certs.DIR, 'server.key'))
 
 app.get('/api/cert/info', (req, res) => {
   if (!fs.existsSync(CA)) return res.json({ available: false })
@@ -103,12 +119,28 @@ app.get('/api/cert', (req, res, next) => {
   res.type('application/x-x509-ca-cert').download(path.resolve(CA), 'sistema-ti-ca.crt')
 })
 
+// Con verificación en dos pasos devuelve el identificador del segundo paso; si no, la sesión.
+async function signIn(req) {
+  const r = await auth.login(req.body?.username, req.body?.password, req)
+  return r.pending ? { second_factor: true, challenge: await startSecondFactor(r.pending, req), via: 'Telegram' } : r
+}
 app.post('/api/login', smallJson, wrap(async (req, res) =>
-  res.json({ token: await auth.login(req.body?.username, req.body?.password, req) })))
+  res.json(await signIn(req))))
+app.post('/api/login/verify', smallJson, wrap(async (req, res) => res.json({ token: await finishLogin(req) })))
 
 app.use('/api', session)
+// Certificado SSL: estado y renovación (solo administradores).
+app.get('/api/cert/status', auth.allow('admin'), (req, res) => res.json(certs.status()))
+app.post('/api/cert/renew', auth.allow('admin'), wrap(async (req, res) => {
+  await auth.confirmPassword(req.user.id, req.body?.admin_password)
+  const r = await certs.renew({ full: !!req.body?.full })
+  if (useTls) certs.reload(server)
+  await audit(req, 'Modificó', 'Seguridad', 'Certificado SSL', [{ field: 'Certificado', before: '', after: r.caChanged ? 'renovado con CA nueva' : 'renovado (misma CA)' }])
+  announce('cert_renewed', `🔐 Un administrador renovó el certificado SSL. ${r.caChanged ? 'Se creó una CA nueva: hay que reinstalar el certificado en los equipos.' : 'La CA no cambió: no hay que hacer nada en los equipos.'}`, 'Certificado SSL', 'Certificado SSL').catch(() => {})
+  res.json({ ...r, ...certs.status() })
+}))
 // La subida de backups recibe el archivo tal cual: un .json no debe pasar por el lector de JSON.
-app.use('/api', (req, res, next) => req.method === 'POST' && /^\/files\/?$/i.test(req.path) ? next() : bigJson(req, res, next))
+app.use('/api', (req, res, next) => req.method === 'POST' && /^\/(files|helpdesk\/\d+\/attachments)\/?$/i.test(req.path) ? next() : bigJson(req, res, next))
 app.use('/api', (req, res, next) => { req.body ??= {}; next() })
 
 app.post('/api/logout', wrap(async (req, res) => { await auth.logout(req.token); res.json({ ok: true }) }))
@@ -175,6 +207,7 @@ app.put('/api/companies/:id/acta-texts', allow('admin'), wrap(async (req, res) =
 }))
 
 userRoutes(app, wrap)
+twoFactorRoutes(app, wrap)
 profileRoutes(app, wrap, allow, fail)
 
 // ---------- Avisos de la campana (consulta liviana, se pide al cambiar de pantalla) ----------
@@ -236,6 +269,7 @@ deliveryRoutes(app, IT, wrap)
 reportRoutes(app)
 documentRoutes(app)
 backupRoutes(app, wrap)
+migrationRoutes(app, wrap)
 monitorRoutes(app, wrap)
 startMonitor()
 startBackups()
@@ -499,7 +533,7 @@ app.get('/api/org', allow('admin', 'ti', 'rrhh', 'jefe'), wrap(async (req, res) 
 // ---------- Etiquetas y diagramas ----------
 for (const [route, table, cols] of [['labels', 'label_templates', ['name', 'width_mm', 'height_mm', 'elements']], ['diagrams', 'diagrams', ['name', 'data']]]) {
   const valid = route === 'labels'
-    ? b => Array.isArray(b.elements) && b.elements.length <= 100 && b.elements.every(e => e && typeof e === 'object') && [b.width_mm, b.height_mm].every(v => Number.isInteger(v) && v > 0 && v <= 1000)
+    ? b => Array.isArray(b.elements) && b.elements.length <= 100 && b.elements.every(e => e && typeof e === 'object') && [b.width_mm, b.height_mm].every(v => typeof v === 'number' && Number.isFinite(v) && v >= 5 && v <= 1000)
     : b => Array.isArray(b.data?.nodes) && b.data.nodes.length <= 500 && b.data.nodes.every(n => n && typeof n === 'object') && Array.isArray(b.data.links) && b.data.links.length <= 2000 && b.data.links.every(Array.isArray) && (b.data.shapes === undefined || (Array.isArray(b.data.shapes) && b.data.shapes.length <= 300 && b.data.shapes.every(s => s && typeof s === 'object')))
   const values = b => cols.map(k => {
     if (!valid(b)) throw fail(400, 'Diseño inválido')
@@ -525,6 +559,26 @@ for (const [route, table, cols] of [['labels', 'label_templates', ['name', 'widt
     res.json({ ok: true })
   }))
 }
+
+// Medidas de etiqueta definidas por la empresa (milímetros, con decimales).
+const sizeOf = b => {
+  const name = String(b?.name ?? '').trim().slice(0, 60), w = Number(b?.width_mm), h = Number(b?.height_mm)
+  if (!name) throw fail(400, 'Falta el nombre de la medida')
+  if (![w, h].every(v => Number.isFinite(v) && v >= 5 && v <= 1000)) throw fail(400, 'Ancho y alto deben estar entre 5 y 1000 mm')
+  return [name, Math.round(w * 10) / 10, Math.round(h * 10) / 10]
+}
+app.get('/api/label-sizes', IT, wrap(async (req, res) => res.json(await q('select id, name, width_mm, height_mm from label_sizes where company_id = $1 order by width_mm, height_mm, name', [req.company]))))
+app.post('/api/label-sizes', IT, wrap(async (req, res) => {
+  const [name, w, h] = sizeOf(req.body)
+  const [row] = await q('insert into label_sizes(company_id, name, width_mm, height_mm) values ($1,$2,$3,$4) on conflict (company_id, name) do update set width_mm = excluded.width_mm, height_mm = excluded.height_mm returning id, name, width_mm, height_mm', [req.company, name, w, h])
+  await audit(req, 'Guardó', 'Etiquetas', 'Medida ' + name)
+  res.json(row)
+}))
+app.delete('/api/label-sizes/:id', IT, wrap(async (req, res) => {
+  const [gone] = await q('delete from label_sizes where id = $1 and company_id = $2 returning name', [int(req.params.id, 'id'), req.company])
+  if (gone) await audit(req, 'Eliminó', 'Etiquetas', 'Medida ' + gone.name)
+  res.json({ ok: true })
+}))
 
 // ---------- Repositorio de backups ----------
 app.get('/api/files', IT, wrap(async (req, res) =>
@@ -660,7 +714,7 @@ app.use('/assets', express.static('dist/assets', { setHeaders: forever }))
 app.use(express.static('dist'))
 
 app.use((err, req, res, next) => {
-  const known = { '22P02': 'Dato con formato inválido', 22003: 'Número fuera de rango', 23505: 'Ya existe un registro con ese valor', 23503: 'El registro está en uso y no se puede eliminar', 23514: 'Valor fuera de rango', 22007: 'Fecha inválida', 22008: 'Fecha inválida' }
+  const known = { '22P02': 'Dato con formato inválido', 22003: 'Número fuera de rango', 23505: 'Ya existe un registro con ese valor', 23503: 'El registro está en uso y no se puede eliminar', 23001: 'El registro está en uso y no se puede eliminar', 23514: 'Valor fuera de rango', 22007: 'Fecha inválida', 22008: 'Fecha inválida' }
   const status = err.status || (known[err.code] ? 400 : 500)
   if (status === 500) console.error(err)
   const message = err.type === 'entity.parse.failed' ? 'Datos mal formados' : err.type === 'entity.too.large' ? 'Demasiados datos' : err.message
@@ -669,10 +723,14 @@ app.use((err, req, res, next) => {
 
 const port = Number(process.env.PORT || 3501)
 const server = useTls
-  ? https.createServer({ key: fs.readFileSync('certs/server.key'), cert: fs.readFileSync('certs/server.crt'), minVersion: 'TLSv1.2' }, app)
+  ? https.createServer({ key: fs.readFileSync(path.join(certs.DIR, 'server.key')), cert: fs.readFileSync(path.join(certs.DIR, 'server.crt')), minVersion: 'TLSv1.2' }, app)
   : app
 // Los backups grandes pueden tardar más que el límite normal de 5 minutos.
-if (useTls) server.requestTimeout = 60 * 60_000
+if (useTls) {
+  server.requestTimeout = 60 * 60_000
+  // Renovación automática del certificado del servidor (se carga en caliente, sin reiniciar).
+  certs.watch(server, html => announce('cert_renewed', html, 'Certificado SSL', 'Certificado SSL').catch(() => {}))
+}
 // Sin certificado no hay cifrado: solo se atiende al propio equipo.
 const host = useTls ? undefined : '127.0.0.1'
 server.listen(port, host, () => console.log(`Sistema TI v${VERSION} en ${useTls ? 'https' : 'http'}://localhost:${port}${useTls ? '' : ' (solo este equipo; para la red ejecute: npm run cert)'}`))

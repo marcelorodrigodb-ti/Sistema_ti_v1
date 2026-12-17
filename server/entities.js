@@ -7,6 +7,12 @@ const ref = (name, label, to, extra) => f(name, label, 'ref', { to, ...extra })
 const sel = (name, label, options, extra) => f(name, label, 'select', { options, ...extra })
 const req = { required: true }
 
+// Ruta de una categoría de tickets ("Red / Wifi / Oficina") sin límite de niveles. «a» es el alias de su tabla.
+// ids = de la raíz hacia abajo; ok = la categoría y todas sus principales están activas.
+const CAT = (a, col, t = 'ticket_categories') => `(with recursive p as (select x.parent_id, x.name::text as path, array[x.id] as ids, x.active as ok from ${t} x where x.id = ${a}.id
+  union all select y.parent_id, y.name || ' / ' || p.path, y.id || p.ids, y.active and p.ok from ${t} y join p on y.id = p.parent_id) select ${col} from p where parent_id is null)`
+export const categoryPath = (a, t) => CAT(a, 'path', t), categoryIds = (a, t) => CAT(a, 'ids', t), categoryActive = (a, t) => CAT(a, 'ok', t)
+
 export const entities = {
   areas: { label: 'Áreas', read: HR, write: HR, fields: [
     f('name', 'Nombre', 'text', req), f('code', 'Código'), ref('parent_id', 'Área superior', 'areas'),
@@ -69,7 +75,15 @@ export const entities = {
     f('stock', 'Stock', 'number', { readonly: true }), f('min_stock', 'Stock mínimo', 'number', { default: 0 }), f('active', 'Activo', 'bool', { default: true })],
     columns: ['name', 'category', 'sku', 'stock', 'min_stock', 'unit'] },
   ticket_categories: { label: 'Categorías de tickets', read: ALL, write: IT, fields: [
-    f('name', 'Nombre', 'text', req), f('active', 'Activa', 'bool', { default: true })],
+    f('name', 'Nombre', 'text', req), ref('parent_id', 'Categoría principal (vacío = es una categoría principal)', 'ticket_categories'),
+    f('active', 'Activa', 'bool', { default: true })],
+    columns: ['name', 'parent_id', 'active'] },
+  kb_categories: { label: 'Categorías de conocimiento', read: ALL, write: IT, fields: [
+    f('name', 'Nombre', 'text', req), ref('parent_id', 'Categoría principal (vacío = es una categoría principal)', 'kb_categories'),
+    f('active', 'Activa', 'bool', { default: true })],
+    columns: ['name', 'parent_id', 'active'] },
+  ticket_replies: { label: 'Respuestas predefinidas', read: IT, write: IT, fields: [
+    f('name', 'Título', 'text', req), f('body', 'Texto de la respuesta', 'textarea', req), f('active', 'Activa', 'bool', { default: true })],
     columns: ['name', 'active'] },
   vlans: { label: 'VLAN', read: IT, write: IT, fields: [
     f('vid', 'ID VLAN', 'number', req), f('name', 'Nombre', 'text', req),
@@ -90,5 +104,6 @@ export const display = {
   locations: `(with recursive p as (select l.parent_id, l.name as path from locations l where l.id = locations.id
     union all select a.parent_id, a.name || ' / ' || p.path from locations a join p on a.id = p.parent_id) select path from p where parent_id is null)`,
   lists: 'name', list_options: 'name',
+  ticket_categories: categoryPath('ticket_categories'), kb_categories: categoryPath('kb_categories', 'kb_categories'),
   vlans: "vid || ' - ' || name", hosts: 'hostname', consumables: 'name'
 }

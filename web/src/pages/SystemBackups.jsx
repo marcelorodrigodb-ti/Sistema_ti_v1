@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react'
-import { Download, Trash2, DatabaseBackup, Play } from 'lucide-react'
+import { Download, Trash2, DatabaseBackup, Play, CloudUpload } from 'lucide-react'
+import OffsitePanel from './OffsitePanel.jsx'
+import MigrationPanel from './MigrationPanel.jsx'
+import CertPanel from './CertPanel.jsx'
 import { api } from '../api.js'
 import { Page, Table, Field, Select, useData, run } from '../ui.jsx'
 import { confirmDialog, notify } from '../system.jsx'
@@ -14,6 +17,9 @@ export default function SystemBackups() {
   const rows = data.rows || []
   const last = rows.find(r => r.status !== 'error')
   const [form, setForm] = useState(null)
+  const [remote, setRemote] = useState(false)
+  const [dest, loadDest] = useData('/backup-remote')
+  const cfg = dest.config
   useEffect(() => { if (data.every_hours && !form) setForm({ every_hours: String(data.every_hours), hour: String(data.hour), keep_days: data.keep_days }) }, [data])
   const hh = String(data.hour ?? 6).padStart(2, '0') + ':00'
   const frequency = data.frequencies?.find(f => f.id === String(data.every_hours))?.text || 'Todos los días'
@@ -28,6 +34,7 @@ export default function SystemBackups() {
     })
   }
 
+  const send = r => run(async () => { await api('/system-backups/' + r.id + '/send', { method: 'POST' }); notify('Respaldo enviado al servidor externo'); load() })
   const create = async () => {
     setBusy(true)
     await run(async () => {
@@ -43,7 +50,7 @@ export default function SystemBackups() {
     URL.revokeObjectURL(url)
   })
   const remove = async r => {
-    if (await confirmDialog(`¿Eliminar el respaldo del ${when(r.created_at)}? Se borran sus archivos del servidor y no se puede deshacer.`, 'Eliminar'))
+    if (await confirmDialog(`¿Eliminar el respaldo del ${when(r.created_at)}? Se borran sus archivos del servidor${r.remote_status === 'ok' ? ' y también su copia en el servidor externo' : ''} y no se puede deshacer.`, 'Eliminar'))
       run(async () => { await api('/system-backups/' + r.id, { method: 'DELETE' }); load() })
   }
   const file = (r, kind) => {
@@ -61,21 +68,32 @@ export default function SystemBackups() {
       <div><small>Espacio usado</small><b>{size(data.bytes)}</b><span className="muted">{rows.length} respaldo(s)</span></div>
       <div><small>Se conservan</small><b>{data.keep_days} días</b><span className="muted">los automáticos; los manuales hasta eliminarlos</span></div>
     </div>
-    {form && <form className="card editor" onSubmit={save}>
+    <div className="card editor bk-remote">
+      <h2><CloudUpload size={18} /> Servidor externo</h2>
+      {cfg ? <p>{cfg.enabled ? 'Se envían a' : 'Desactivado · iría a'} <b>{cfg.host}{cfg.dir ? ' · ' + cfg.dir : ''}</b> por {dest.protocols?.find(p => p.id === cfg.protocol)?.text}. {cfg.dest === 'remote' ? 'Aquí no se deja copia.' : 'También se dejan copias aquí.'}</p>
+        : <p className="muted">Los respaldos solo quedan en este servidor. Conecte otro (SFTP, FTP/FTPS o carpeta de red) para tener una copia fuera de este equipo.</p>}
+      <div><button type="button" className="write" onClick={() => setRemote(true)}>{cfg ? 'Cambiar' : 'Configurar servidor externo'}</button></div>
+    </div>
+    {remote && <OffsitePanel onClose={() => setRemote(false)} onSaved={() => { loadDest(); load() }} />}
+    {form && <form className="card editor bk-sched" onSubmit={save}>
       <h2>Programación</h2>
-      <Field label="Cada cuánto se hace"><Select clearable={false} value={form.every_hours} options={data.frequencies} onChange={v => setForm(f => ({ ...f, every_hours: v }))} /></Field>
+      <Field label="Frecuencia"><Select clearable={false} value={form.every_hours} options={data.frequencies} onChange={v => setForm(f => ({ ...f, every_hours: v }))} /></Field>
       <Field label="Hora"><Select clearable={false} value={form.hour} options={hours} onChange={v => setForm(f => ({ ...f, hour: v }))} /></Field>
-      <Field label="Conservar los automáticos (días)"><input type="number" min={1} max={3650} required value={form.keep_days} onChange={e => setForm(f => ({ ...f, keep_days: e.target.value }))} /></Field>
+      <Field label="Conservar automáticos (días)"><input type="number" min={1} max={3650} required value={form.keep_days} onChange={e => setForm(f => ({ ...f, keep_days: e.target.value }))} /></Field>
+      <button className="write">Guardar</button>
       <small className="help">Los manuales no se borran solos. El último automático correcto siempre se conserva.</small>
-      <button className="write">Guardar programación</button>
     </form>}
-    <Table empty="Aún no hay respaldos" head={['Fecha', 'Origen', 'Base de datos', 'Código', 'Archivos', 'Estado', '']} rows={rows.map(r => ({ key: r.id, cells: [
+    <Table empty="Aún no hay respaldos" head={['Fecha', 'Origen', 'Base de datos', 'Código', 'Archivos', 'Estado', 'Servidor externo', '']} rows={rows.map(r => ({ key: r.id, cells: [
       when(r.created_at),
       r.mode === 'auto' ? 'Automático' : `Manual · ${r.username || ''}`,
       file(r, 'db'), file(r, 'code'), file(r, 'files'),
       <span className={STATE[r.status][1]} title={r.error || undefined}>{STATE[r.status][0]}</span>,
+      r.remote_status === 'ok' ? <span className="tag disponible">{r.remote_only ? 'Solo allá' : 'Enviado'}</span>
+        : r.remote_status === 'error' ? <span><span className="tag baja" title={r.remote_error}>No se envió</span> {cfg?.enabled && <button className="ghost write" onClick={() => send(r)}>Reenviar</button>}</span> : <span className="muted">—</span>,
       <div className="row end">{r.error && <small className="muted bk-err">{r.error}</small>}
         <button className="ghost danger icon write" data-tip="Eliminar" aria-label="Eliminar" onClick={() => remove(r)}><Trash2 size={15} /></button></div>] }))} />
-    <p className="muted bk-where"><DatabaseBackup size={14} />Se guardan en el servidor, en <code>{data.dir}</code>. Cópialos de vez en cuando a otro equipo o a la nube: un respaldo en el mismo disco no protege si el disco falla.</p>
+    <MigrationPanel />
+    <CertPanel />
+    <p className="muted bk-where"><DatabaseBackup size={14} />Se guardan en el servidor, en <code>{data.dir}</code>. Un respaldo en el mismo disco no protege si el disco falla: use el servidor externo de arriba.</p>
   </Page>
 }

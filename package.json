@@ -1,11 +1,13 @@
 {
   "name": "sistema-ti",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "license": "AGPL-3.0-or-later",
   "author": "marcelorodrigodb-ti",
-  "engines": { "node": ">=22.12" },
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "build": "vite build",
     "cert": "node server/cert.js",
@@ -14,15 +16,19 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
+    "basic-ftp": "^6.2.6",
     "express": "^5.3.0",
+    "imapflow": "^2.15.0",
     "jsbarcode": "^3.12.3",
     "jsqr": "^1.4.0",
     "lucide-react": "^1.89.0",
+    "mailparser": "^3.15.5",
     "node-forge": "^1.4.4",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "ssh2": "^1.17.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",

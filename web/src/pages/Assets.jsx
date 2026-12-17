@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Plus, Search, Trash2, History, FileSpreadsheet, MoreVertical } from 'lucide-react'
+import { Plus, Search, Trash2, History, FileSpreadsheet, MoreVertical, Printer } from 'lucide-react'
 import { api } from '../api.js'
 import { Field, Select, DateInput, Table, useData, run, fmtDate } from '../ui.jsx'
 import { confirmDialog } from '../system.jsx'
 import { Attrs } from '../Crud.jsx'
+import { PrintLabels } from './Labels.jsx'
 import { actaCode, actaDue, actaState, actaMonths } from './Operations.jsx'
 
 const STATUS = { disponible: 'Disponible', asignado: 'Asignado', reparacion: 'En reparación', baja: 'De baja' }
@@ -54,7 +55,8 @@ function Export({ filter }) {
   </div>
 }
 
-function List({ cat }) {
+function List({ cat, company }) {
+  const [label, setLabel] = useState(null)
   const [assets, load] = useData('/assets')
   const [f, setF] = useState({ q: '', type: '', status: '', area: '', bought: '' })
   const set = (k, v) => setF(s => ({ ...s, [k]: v }))
@@ -105,8 +107,10 @@ function List({ cat }) {
         accessories(a) || '—',
         <div className="row end">
           <a className="btn ghost icon" data-tip="Historial" aria-label="Historial" href={'#/trace/' + encodeURIComponent(a.code)}><History size={15} /></a>
+          <button className="ghost icon" data-tip="Imprimir etiqueta" aria-label="Imprimir etiqueta" onClick={() => setLabel(a)}><Printer size={15} /></button>
           {a.status !== 'asignado' && <button className="write ghost icon danger" data-tip="Eliminar" aria-label="Eliminar" onClick={() => remove(a)}><Trash2 size={15} /></button>}
         </div>] }))} />
+    {label && <PrintLabels asset={label} company={company} onClose={() => setLabel(null)} />}
   </>
 }
 
@@ -219,7 +223,8 @@ function holders(actas, assetId) {
   return rows.reverse()
 }
 
-function Detail({ cat, id, user }) {
+function Detail({ cat, id, user, company }) {
+  const [label, setLabel] = useState(false)
   const [asset, setAsset] = useState(undefined)
   const [actas] = useData('/actas')
   const [tickets] = useData('/helpdesk')
@@ -241,7 +246,7 @@ function Detail({ cat, id, user }) {
   return <>
     <header className="page a-head"><div><a className="a-back" href="#/assets">← Activos</a><h1>{asset.code}</h1>
       <p className="muted">{[type?.name, m ? model(m) : [asset.brand, asset.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</p></div>
-      <div className="row"><a className="btn ghost" href="#/labels">Imprimir etiqueta</a>
+      <div className="row"><button className="ghost" onClick={() => setLabel(true)}><Printer size={15} /> Imprimir etiqueta</button>
         {user?.role !== 'lectura' && <a className="btn write" href={'#/assets/edit/' + id}>Editar</a>}
         {user?.role === 'admin' && <button className="ghost danger write" onClick={remove}>Eliminar</button>}</div></header>
     <div className="a-tiles three">
@@ -277,12 +282,13 @@ function Detail({ cat, id, user }) {
       <div><header className="part-head"><h3>Historial</h3><a href={'#/trace/' + encodeURIComponent(asset.code)}>Ver todo</a></header>
         <p className="muted">Cada alta, entrega, devolución y cambio queda registrado en la trazabilidad del equipo.</p></div>
     </div>
+    {label && <PrintLabels asset={asset} company={company} onClose={() => setLabel(false)} />}
   </>
 }
 
 // Rutas: #/assets (lista), #/assets/<id> (ficha) y #/assets/edit/<id> (edición). Los equipos nuevos entran por Carga de activos y stock.
-export default function Assets({ arg, arg2, user }) {
+export default function Assets({ arg, arg2, user, company }) {
   const cat = useCatalogs()
   if (arg === 'edit' && Number(arg2)) return <Editor key={arg2} cat={cat} id={Number(arg2)} />
-  return Number(arg) ? <Detail key={arg} cat={cat} id={Number(arg)} user={user} /> : <List cat={cat} />
+  return Number(arg) ? <Detail key={arg} cat={cat} id={Number(arg)} user={user} company={company} /> : <List cat={cat} company={company} />
 }

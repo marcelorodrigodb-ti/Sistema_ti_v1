@@ -21,7 +21,8 @@ export async function init() {
   } else {
     const { default: pg } = await import('pg')
     pg.types.setTypeParser(1082, v => v) // date como texto
-    const pool = new pg.Pool({ options: `-c search_path=${schema} -c timezone=${tz}`, connectionTimeoutMillis: 10_000 })
+    const pool = new pg.Pool({ // Una consulta no puede quedar colgada más de 2 minutos ni una transacción abierta sin actividad más de 1 minuto.
+      options: `-c search_path=${schema} -c timezone=${tz} -c statement_timeout=120000 -c idle_in_transaction_session_timeout=60000`, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000 })
     // Sin esto, un reinicio de PostgreSQL botaría el servidor.
     pool.on('error', e => console.error('Conexión a la base perdida:', e.message))
     await pool.query(`create schema if not exists ${schema}`).catch(e => { if (e.code !== '42501') throw e })

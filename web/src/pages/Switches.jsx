@@ -173,16 +173,16 @@ export default function Switches({ user }) {
             {plan.some(p => p.poe) && <span className="tag sign">{plan.filter(p => p.poe).length} PoE</span>}
             {plan.some(p => p.sfp) && <span className="tag">{plan.filter(p => p.sfp).length} SFP</span>}
             <span className="sw-use" title={undefined}><small className="muted">{used} de {all} en uso</small><i><b style={{ width: (all ? used / all * 100 : 0) + '%' }} /></i></span>
-            {canWrite && <><button className="ghost write sm" onClick={() => setRow({ s, i: null, ...NEW_ROW })}><Plus size={14} /> Grupo de puertos</button>
+            {canWrite && <div className="sw-actions"><button className="ghost write sm" onClick={() => setRow({ s, i: null, ...NEW_ROW })}><Plus size={14} /> Grupo de puertos</button>
               <button className="icon-btn write" aria-label="Editar" data-tip="Editar" onClick={() => setForm({ ...s, host_id: s.host_id || '' })}><Pencil size={15} /></button>
-              <button className="icon-btn danger write" aria-label="Eliminar" data-tip="Eliminar" onClick={() => remove(s)}><Trash2 size={15} /></button></>}
+              <button className="icon-btn danger write" aria-label="Eliminar" data-tip="Eliminar" onClick={() => remove(s)}><Trash2 size={15} /></button></div>}
           </header>
           <div className="faceplate groups">
             {/* Un solo frontal continuo: cobre a la izquierda, fibra a la derecha. Cada grupo se rotula con su rango de puertos. */}
             {(s.layout || []).map((r, i) => {
               const ps = plan.filter(p => p.row === i)
               const cap = <>{r.name && <b className="gname">{r.name}</b>}<span>{ps[0].label}{ps.length > 1 && `–${ps[ps.length - 1].label}`} · {rowText(r)}</span></>
-              return <div key={i} className={'pgroup' + (r.kind === 'sfp' ? ' uplinks' : '') + (r.count <= 2 ? ' single' : '')} style={{ flex: `${Math.ceil(r.count / 2)} 1 ${Math.ceil(r.count / 2) * 32 + 28}px` }}>
+              return <div key={i} className={'pgroup' + (r.kind === 'sfp' ? ' uplinks' : '') + (r.count <= 2 ? ' single' : '')} style={{ flex: `${r.count <= 2 ? r.count : Math.ceil(r.count / 2)} 1 ${(r.count <= 2 ? r.count : Math.ceil(r.count / 2)) * 40 + 30}px` }}>
                 {canWrite
                   ? <button type="button" className="pgroup-cap write" aria-label={`Editar grupo ${r.name || i + 1}`} onClick={() => setRow({ s, i, ...r, copies: 1 })}>{cap}<Pencil size={11} /></button>
                   : <div className="pgroup-cap">{cap}</div>}

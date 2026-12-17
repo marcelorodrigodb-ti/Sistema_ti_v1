@@ -17,12 +17,12 @@ export const MODULES = [
   ['diagrams', 'Redes', 'Topologías', 'vcd'], ['switches', 'Redes', 'Switches', 'vcd'],
   ['netalerts', 'Administración', 'Alertas', 'v'],
   ['m_personas', 'Mantenedores', 'Gestión de personas', 'vcd'], ['m_costs', 'Mantenedores', 'Centros de costo y proveedores', 'vcd'],
-  ['m_equipos', 'Mantenedores', 'Equipamiento TI', 'vcd'], ['m_vlans', 'Mantenedores', 'VLAN', 'vcd'], ['m_company', 'Mantenedores', 'Empresa: ubicaciones', 'vcd']
+  ['m_equipos', 'Mantenedores', 'Equipamiento TI', 'vcd'], ['m_vlans', 'Mantenedores', 'VLAN', 'vcd'], ['m_tickets', 'Mantenedores', 'Mesa de ayuda', 'vcd'], ['m_company', 'Mantenedores', 'Empresa: ubicaciones', 'vcd']
 ]
 
 const INTAKE = ['guides', 'manual', 'initial']
-const PEOPLE = 'm_personas', COSTS = 'm_costs', EQUIP = 'm_equipos', VLANS = 'm_vlans', PLACES = 'm_company'
-const SECTIONS = [PEOPLE, COSTS, EQUIP, VLANS, PLACES]
+const PEOPLE = 'm_personas', COSTS = 'm_costs', EQUIP = 'm_equipos', VLANS = 'm_vlans', PLACES = 'm_company', DESK = 'm_tickets'
+const SECTIONS = [PEOPLE, COSTS, EQUIP, VLANS, PLACES, DESK]
 const MASTER = [...SECTIONS, 'assets', ...INTAKE, 'actas', 'deliveries', 'labels', 'hosts', 'tickets', 'switches', 'documents', 'consumables']
 const NET = ['hosts', 'monitor', 'problems', 'switches', 'diagrams']
 const rule = (write, read = write) => ({ write, read: [...new Set([...write, ...read])] })
@@ -41,19 +41,19 @@ const RULES = {
   people: rule([PEOPLE], ['holdings', 'actas', 'deliveries']),
   areas: rule([PEOPLE], ['holdings', 'actas', 'deliveries', 'assets', COSTS, ...INTAKE]),
   positions: master(PEOPLE), cost_centers: master(COSTS), suppliers: master(COSTS), locations: master(PLACES),
-  asset_types: master(EQUIP), lists: master(EQUIP), list_options: master(EQUIP), ticket_categories: master(EQUIP),
+  asset_types: master(EQUIP), lists: master(EQUIP), list_options: master(EQUIP), ticket_categories: master(DESK), kb_categories: master(DESK), ticket_replies: rule([DESK], ['tickets']), 'helpdesk-sla': rule([DESK]),
   // Marcas y modelos también se crean desde las pantallas de ingreso.
   brands: rule([EQUIP, ...INTAKE], MASTER), models: rule([EQUIP, ...INTAKE], MASTER),
   vlans: rule([VLANS], ['hosts', 'switches']), hosts: rule(['hosts'], NET),
-  helpdesk: rule(['tickets'], ['assets']), articles: rule(['articles']), files: rule(['files']), documents: rule(['documents']),
+  helpdesk: rule(['tickets'], ['assets']), 'helpdesk-groups': rule([DESK], ['tickets']), articles: rule(['articles']), 'helpdesk-articles': rule(['tickets']), files: rule(['files']), documents: rule(['documents']),
   diagrams: rule(['diagrams'], NET), monitor: rule([], ['monitor']), alerts: rule([], NET), switches: rule(['switches']),
-  'alert-settings': rule([], ['netalerts']), labels: rule(['labels'])
+  'alert-settings': rule([], ['netalerts']), labels: rule(['labels']), 'label-sizes': rule(['labels'])
 }
 const OWN = ['/me', '/logout', '/session/status', '/session/activity', '/password', '/profile']
 
 export function permitted(method, path, perms) {
   const p = path.toLowerCase().replace(/\/+$/, '')
-  if (OWN.includes(p)) return true
+  if (OWN.includes(p) || p.startsWith('/2fa')) return true
   const parts = p.split('/').slice(1)
   const has = (modules, action) => modules.some(m => perms?.[m]?.includes(action))
   const get = method === 'GET' || method === 'HEAD'
