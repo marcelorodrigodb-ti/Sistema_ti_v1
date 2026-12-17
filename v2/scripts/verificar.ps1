@@ -10,10 +10,14 @@ $sistema = (Get-CimInstance Win32_OperatingSystem).Caption
 if ($sistema -match 'Server') { Bien $sistema } else { Aviso "$sistema (el sistema esta pensado para Windows Server)" }
 
 $node = Join-Path $env:ProgramFiles 'nodejs\node.exe'
+# Si no esta en Program Files (instalacion por usuario, winget, etc.) se busca en el PATH.
+if (-not (Test-Path $node)) { $cmd = Get-Command node.exe -ErrorAction SilentlyContinue; if ($cmd) { $node = $cmd.Source } }
 if (Test-Path $node) {
-    $version = [version]((& $node -v).TrimStart('v'))
-    if ($version -ge [version]'22.12.0') { Bien "Node.js $version" } else { Mal "Node.js $version; se necesita 22.12 o superior (https://nodejs.org)"; $errores++ }
-} else { Mal "Falta Node.js instalado en $env:ProgramFiles\nodejs (https://nodejs.org)"; $errores++ }
+    $texto = (& $node -v).Trim()
+    # Solo se leen los numeros: acepta versiones como v27.0.0-rc.1 o v27.0.0-nightly.
+    if ($texto -match '(\d+)\.(\d+)\.(\d+)') { $version = [version]"$($Matches[1]).$($Matches[2]).$($Matches[3])" } else { $version = [version]'0.0.0' }
+    if ($version -ge [version]'22.12.0') { Bien "Node.js $texto ($node)" } else { Mal "Node.js $texto; se necesita 22.12 o superior (https://nodejs.org)"; $errores++ }
+} else { Mal "No se encuentra Node.js (https://nodejs.org). Instalelo y abra una ventana nueva"; $errores++ }
 
 if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { Bien 'npm' } else { Mal 'Falta npm (viene con Node.js; abra una ventana nueva tras instalarlo)'; $errores++ }
 

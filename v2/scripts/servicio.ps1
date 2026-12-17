@@ -4,6 +4,7 @@
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 $node = Join-Path $env:ProgramFiles 'nodejs\node.exe'
+if (-not (Test-Path $node)) { $cmd = Get-Command node.exe -ErrorAction SilentlyContinue; if ($cmd) { $node = $cmd.Source } }
 $log = Join-Path $root 'logs\servidor.log'
 
 # Avisa al servidor que hay quien lo vuelva a iniciar: habilita el boton de reinicio de la pantalla.

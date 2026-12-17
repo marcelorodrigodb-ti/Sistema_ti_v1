@@ -1,5 +1,8 @@
 # Cambios
 
+## 2.2.1
+- El verificador acepta Node.js instalado fuera de Program Files (PATH, winget, nvm) y versiones de prueba como v27.0.0-rc.1.
+
 ## 2.2.0
 - **Código comentado:** todo el servidor, la interfaz y los scripts llevan comentarios en español que explican qué hace cada pieza (solo comentarios; el programa compilado es idéntico).
 - **Documentación nueva:** `INSTALACION.md` (instalación mínima), `docs/FLUJOS_DE_TRABAJO.md` (cómo se usa) y `docs/FLUJOS_DE_CODIGO.md` (cómo está hecho).
