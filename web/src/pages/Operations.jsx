@@ -1,3 +1,5 @@
+// Operaciones con equipos e insumos: actas de entrega, devolución y renovación, hojas de entrega, anulaciones,
+// firma del acta, impresión/PDF y trazabilidad. Es la pantalla más larga porque reúne todo el flujo de documentos.
 import React, { Suspense, lazy, useState } from 'react'
 import { api } from '../api.js'
 import { Page, Table, Modal, Field, Select, DateInput, useData, run, fmtDate } from '../ui.jsx'
@@ -6,8 +8,10 @@ import { confirmDialog } from '../system.jsx'
 import { downloadPdf } from '../pdf.js'
 import { ACTA_KINDS, parseActaText, ActaBody } from '../actaText.jsx'
 
+// El escáner de cámara se baja solo cuando se usa.
 const Scanner = lazy(() => import('./Scanner.jsx'))
 
+// Líneas de artículos de una entrega (artículo y cantidad).
 function Lines({ items, setItems, options }) {
   const update = (i, k, v) => setItems(items.map((x, j) => j === i ? { ...x, [k]: v } : x))
   return <div className="full">
@@ -22,20 +26,27 @@ function Lines({ items, setItems, options }) {
 }
 
 // Código legible (ENT-2026-0003), vigencia desde la firma y estado de un acta.
+// Prefijo del número de cada tipo de acta.
 const KIND_CODE = { entrega: 'ENT', devolucion: 'DEV', renovacion: 'REN' }
+// Nombre de cada tipo de acta.
 const KIND_NAME = { entrega: 'Entrega', devolucion: 'Devolución', renovacion: 'Renovación' }
+// Código visible de un acta (ENT-000123).
 export const actaCode = a => `${KIND_CODE[a.kind]}-${String(a.number).padStart(6, '0')}`
+// Meses de vigencia del acta según el tipo de equipo.
 export const actaMonths = a => {
   if (a.kind === 'devolucion') return null
   if (a.snapshot.validity_months) return a.snapshot.validity_months
   const m = Math.min(...a.snapshot.lines.map(l => l.renewal_months).filter(Boolean), Infinity)
   return Number.isFinite(m) ? m : null
 }
+// Suma meses a una fecha.
 const addMonths = (iso, n) => {
   const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number), t = new Date(y, m - 1 + n, d)
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
 }
+// Fecha en que vence el acta (desde su firma).
 export const actaDue = a => a.signed_at && actaMonths(a) ? addMonths(a.signed_at, actaMonths(a)) : null
+// Estado de un acta: sin firmar, vigente, por vencer, vencida, anulada.
 export const actaState = a => {
   if (a.voided_at) return { text: 'Anulada', cls: 'baja' }
   if (!a.signed_at) return { text: 'Pendiente de firma', cls: 'sign' }
@@ -44,6 +55,7 @@ export const actaState = a => {
   return { text: a.kind === 'devolucion' ? 'Firmada' : 'Vigente', cls: 'disponible' }
 }
 // Cadena de renovaciones: qué acta lo renovó y a cuál renueva este.
+// Actas relacionadas con una (la que renueva o devuelve a otra).
 const actaChain = (a, all) => {
   const ids = a.snapshot.lines.map(l => l.asset_id), shares = x => !x.voided_at && x.snapshot.lines.some(l => ids.includes(l.asset_id))
   const by = all.filter(x => x.kind === 'renovacion' && x.number > a.number && shares(x)).sort((p, q) => p.number - q.number)[0]
@@ -51,16 +63,20 @@ const actaChain = (a, all) => {
   return { by, of }
 }
 
+// Área de un documento (propia o de la persona).
 const areaOf = s => s.area || s.person?.area || ''
+// Número con ceros a la izquierda.
 const number = n => String(n).padStart(5, '0')
 
 // Pide el motivo y anula: el documento no se borra, queda marcado.
 // Borra para siempre un documento anulado, de a uno y con confirmación.
+// Elimina para siempre un documento ya anulado (administradores).
 export async function removeDoc(path, doc, label, name, reload) {
   if (!await confirmDialog(`¿Eliminar para siempre ${label} N° ${name}? Ya está anulado; el registro dejará de verse y no se puede deshacer.`, 'Eliminar')) return
   run(async () => { await api(`${path}/${doc.id}`, { method: 'DELETE' }); reload() })
 }
 
+// Ventana para anular un documento indicando el motivo.
 export function Void({ path, doc, label, name = number(doc.number), effect, onClose, onDone }) {
   const [reason, setReason] = useState('')
   return <Modal title={`Anular ${label} N° ${name}`} onClose={onClose}>
@@ -73,6 +89,7 @@ export function Void({ path, doc, label, name = number(doc.number), effect, onCl
 }
 
 // Un documento anulado solo se mira: marca de agua encima y el motivo abajo.
+// Nota de anulación (quién, cuándo y por qué) para mostrar en el documento.
 const VoidNote = ({ doc }) => doc.voided_at ? <>
   <div className="doc-mark" aria-hidden="true">ANULADA</div>
   <div className="doc-void"><b>Motivo de la anulación</b><span>{doc.void_reason}</span>
@@ -80,10 +97,13 @@ const VoidNote = ({ doc }) => doc.voided_at ? <>
 </> : null
 
 // Firma de quien registró el documento. Sin persona vinculada, queda el nombre de usuario.
+// Datos de la firma de quien entrega.
 const authorSign = (s, role) => [role, s.by_person?.name || s.by, s.by_person?.position]
 // En una hoja de entrega recibe la persona o, si es solo para el área, su jefatura.
+// Datos de quien recibe en una hoja de entrega.
 const sheetReceiver = s => ['Recibe', s.person?.name || s.boss?.name, s.person ? s.person.position : s.boss ? `Jefatura de ${areaOf(s)}` : 'Nombre y RUT']
 // En la devolución quien registra recibe; en la renovación solo deja constancia.
+// Firmas de un acta.
 function actaSigns(acta) {
   const s = acta.snapshot
   const role = acta.kind === 'devolucion' ? 'Entrega' : 'Recibe'
@@ -94,8 +114,10 @@ function actaSigns(acta) {
 }
 
 // Los datos del PDF son los mismos de la vista previa.
+// Datos del receptor para el PDF.
 const receiverData = s => [['Área', areaOf(s)], ['Persona', s.person?.name], ['RUT', s.person?.doc], ['Cargo', s.person?.position]]
 
+// Estructura de una hoja de entrega para generar el PDF.
 function sheetDocument(sheet, company) {
   const s = sheet.snapshot
   return {
@@ -109,6 +131,7 @@ function sheetDocument(sheet, company) {
   }
 }
 
+// Estructura de un acta para generar el PDF.
 function actaDocument(acta, company) {
   const s = acta.snapshot
   const kind = ACTA_KINDS.find(k => k.kind === acta.kind)
@@ -138,6 +161,7 @@ function actaDocument(acta, company) {
 }
 
 // Encabezado común: título, número y fecha a la izquierda y el logo al centro. Sin logo, el nombre.
+// Encabezado de un documento impreso.
 function Head({ company, title, n, date }) {
   return <header className="doc-head">
     <div><h2>{title}</h2><p><strong>N° {number(n)}</strong><br />{fmtDate(date)}</p></div>
@@ -145,9 +169,11 @@ function Head({ company, title, n, date }) {
   </header>
 }
 
+// Pie de un documento impreso.
 const Foot = ({ text, company }) => <footer className="doc-foot">{text} - {company.name}</footer>
 
 // A quién se entrega: los cuatro datos siempre, para que la ficha mantenga su forma.
+// Bloque con los datos de quien recibe.
 function Receiver({ s, title = 'Entregado a' }) {
   const data = receiverData(s)
   return <section className="doc-info"><h3>{title}</h3>
@@ -155,14 +181,17 @@ function Receiver({ s, title = 'Entregado a' }) {
   </section>
 }
 
+// Observaciones.
 const Notes = ({ text }) => text ? <div className="doc-note"><b>Observaciones</b><p>{text}</p></div> : null
 
+// Recuadros de firma.
 function Signatures({ people }) {
   return <div className="doc-signs">{people.map(([role, name, detail]) => <div key={role}>
     <b>{name || '\u00a0'}</b>{detail && <span>{detail}</span>}<small>{role}</small>
   </div>)}</div>
 }
 
+// Vista imprimible de una hoja de entrega.
 function SheetPrint({ sheet, company }) {
   const s = sheet.snapshot
   const total = s.lines.reduce((sum, l) => sum + l.qty, 0)
@@ -181,6 +210,7 @@ function SheetPrint({ sheet, company }) {
 }
 
 // Área obligatoria y persona opcional (solo las de esa área).
+// Selector de área y persona que reciben.
 function Recipient({ form, setForm, areas, people, leaving }) {
   const list = people.filter(p => (leaving || p.active) && (p.area_id === Number(form.area_id) || (leaving && !p.area_id)))
   return <>
@@ -195,6 +225,7 @@ function Recipient({ form, setForm, areas, people, leaving }) {
 }
 
 // Solo administradores. Pide escribir el nombre de la empresa para evitar un borrado por error.
+// Ventana para borrar todas las entregas (administrador).
 function Reset({ company, onClose, onDone }) {
   const [form, setForm] = useState({ stock: 'devolver', intakes: false, confirm: '' })
   const set = (k, v) => setForm(s => ({ ...s, [k]: v }))
@@ -212,6 +243,7 @@ function Reset({ company, onClose, onDone }) {
   </Modal>
 }
 
+// Pantalla de entregas de insumos y periféricos.
 export function Deliveries({ company, user }) {
   const staff = ['admin', 'ti'].includes(user.role)
   const [sheets, load] = useData('/deliveries')
@@ -263,6 +295,7 @@ export function Deliveries({ company, user }) {
 }
 
 // Vista previa del acta: mismo diseño y mismos datos que el PDF (banda, datos, detalle, condiciones, vigencia y firmas).
+// Vista imprimible de un acta.
 function ActaPrint({ acta, company }) {
   const d = actaDocument(acta, company)
   const { lines } = parseActaText(acta.snapshot.text !== undefined ? acta.snapshot.text || ACTA_KINDS.find(k => k.kind === acta.kind).text : company[ACTA_KINDS.find(k => k.kind === acta.kind).field] || ACTA_KINDS.find(k => k.kind === acta.kind).text)
@@ -290,6 +323,7 @@ function ActaPrint({ acta, company }) {
 }
 
 // Qué copias lleva el PDF: una por cada destino marcado, cada una con su marca de agua.
+// Ventana para elegir las copias del acta que se imprimen.
 function CopiesDialog({ copyList, onClose, onPrint }) {
   const [chosen, setChosen] = useState(copyList.slice(0, 1))
   const toggle = n => setChosen(c => c.includes(n) ? c.filter(x => x !== n) : [...c, n])
@@ -307,6 +341,7 @@ function CopiesDialog({ copyList, onClose, onPrint }) {
   </Modal>
 }
 
+// Pantalla de actas: crear, listar, filtrar, firmar, anular, imprimir y descargar PDF.
 export function Actas({ company, user }) {
   const staff = ['admin', 'ti'].includes(user.role)
   const [actas, load] = useData('/actas')
@@ -474,6 +509,7 @@ export function Actas({ company, user }) {
 }
 
 // Se imprime el acta, se firma y se sube el escaneo con la fecha de firma: desde ahí corre la vigencia.
+// Ventana para subir el acta firmada.
 function SignedUpload({ acta, months, onDone }) {
   const [file, setFile] = useState(null)
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
@@ -494,6 +530,7 @@ function SignedUpload({ acta, months, onDone }) {
   </form>
 }
 
+// Trazabilidad de un equipo por su código.
 export function Trace({ code }) {
   const [text, setText] = useState('')
   const [scanning, setScanning] = useState(false)
@@ -507,6 +544,7 @@ export function Trace({ code }) {
   </Page>
 }
 
+// Línea de tiempo con los movimientos del equipo.
 function History({ code }) {
   const [d] = useData('/trace/' + encodeURIComponent(code), null)
   if (!d) return null

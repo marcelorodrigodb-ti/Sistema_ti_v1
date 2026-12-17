@@ -1,15 +1,25 @@
+-- Esquema completo de la base de datos de Sistema TI.
+-- Se ejecuta en CADA inicio del servidor (db.js) y es idempotente: "create ... if not exists" y "alter ... add column if not exists".
+-- Regla para quien lo modifique: solo AGREGAR (tablas, columnas, índices). Nunca borrar ni cambiar tipos, así actualizar
+-- una instalación existente jamás pierde datos. Todas las tablas llevan company_id: el sistema admite varias empresas.
+-- No requiere superusuario de PostgreSQL.
+-- Empresas (el sistema puede atender varias). Guarda también los textos del acta.
 create table if not exists companies(
   id serial primary key, name text not null, ruc text, address text,
   logo text, acta_text text);
+-- Áreas y departamentos, en árbol (parent_id) y con su jefe (manager_id) que firma las actas.
 create table if not exists areas(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, parent_id int references areas on delete set null, manager_id int);
+-- Cargos de las personas.
 create table if not exists positions(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, parent_id int references positions on delete set null);
+-- Centros de costo.
 create table if not exists cost_centers(
   id serial primary key, company_id int not null references companies on delete cascade,
   code text not null, name text not null, unique(company_id, code));
+-- Personas de la organización (quienes reciben equipos e insumos).
 create table if not exists people(
   id serial primary key, company_id int not null references companies on delete cascade,
   doc text, name text not null, email text,
@@ -17,19 +27,24 @@ create table if not exists people(
   position_id int references positions on delete set null,
   cost_center_id int references cost_centers on delete set null,
   can_sign boolean not null default false, active boolean not null default true);
+-- Usuarios que entran al sistema (clave con hash, rol, perfil de permisos y persona vinculada).
 create table if not exists users(
   id serial primary key, company_id int references companies on delete cascade,
   username text not null unique, pass_hash text not null, role text not null,
   person_id int references people on delete set null, active boolean not null default true);
+-- Sesiones abiertas: solo se guarda el hash del token.
 create table if not exists sessions(
   token_hash text primary key, user_id int not null references users on delete cascade,
   expires timestamptz not null);
+-- Tipos de equipo (Laptop, Monitor...) con su prefijo de código y el formulario de características que piden.
 create table if not exists asset_types(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, prefix text not null default 'EQ', renewal_months int);
+-- Ingresos de equipos: guías de proveedor, ingresos manuales y stock inicial.
 create table if not exists guides(
   id serial primary key, company_id int not null references companies on delete cascade,
   number text not null, date date not null, supplier text, notes text);
+-- Equipos (activos). Su código se imprime en la etiqueta y sirve para la trazabilidad.
 create table if not exists assets(
   id serial primary key, company_id int not null references companies on delete cascade,
   code text not null, type_id int references asset_types, brand text, model text, serial text,
@@ -38,55 +53,67 @@ create table if not exists assets(
   guide_id int references guides on delete set null, location text,
   purchase_date date, warranty_until date, renewal_date date,
   specs text, unique(company_id, code));
+-- Trazabilidad: cada movimiento de un equipo (alta, asignación, devolución, baja...). Solo se agregan filas.
 create table if not exists asset_events(
   id serial primary key, company_id int not null references companies on delete cascade,
   asset_id int not null references assets on delete cascade, at timestamptz not null default now(),
   kind text not null, detail text, person_id int references people on delete set null,
   username text);
+-- Insumos y periféricos con su stock.
 create table if not exists consumables(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, category text not null default 'consumible',
   stock int not null default 0 check (stock >= 0), min_stock int not null default 0);
+-- Movimientos de stock de insumos (entradas y entregas).
 create table if not exists stock_moves(
   id serial primary key, company_id int not null references companies on delete cascade,
   consumable_id int not null references consumables on delete cascade, qty int not null,
   person_id int references people on delete set null,
   cost_center_id int references cost_centers on delete set null,
   note text, at timestamptz not null default now(), username text);
+-- Actas de entrega, devolución y renovación de equipos.
 create table if not exists actas(
   id serial primary key, company_id int not null references companies on delete cascade,
   number int not null, kind text not null, person_id int references people on delete set null,
   date date not null default current_date, snapshot jsonb not null, unique(company_id, number));
+-- Tickets de la mesa de ayuda (más columnas se agregan abajo).
 create table if not exists tickets(
   id serial primary key, company_id int not null references companies on delete cascade,
   title text not null, description text, status text not null default 'abierto',
   priority text not null default 'media', requester_id int references people on delete set null,
   asset_id int references assets on delete set null, solution text,
   created_at timestamptz not null default now());
+-- Artículos de la base de conocimiento.
 create table if not exists articles(
   id serial primary key, company_id int not null references companies on delete cascade,
   title text not null, tags text, body text, visibility text not null default 'ti');
+-- VLAN de la red (número, nombre y color).
 create table if not exists vlans(
   id serial primary key, company_id int not null references companies on delete cascade,
   vid int not null check (vid between 1 and 4094), name text not null, subnet text, gateway text,
   unique(company_id, vid));
+-- Equipos de red monitoreados por ping.
 create table if not exists hosts(
   id serial primary key, company_id int not null references companies on delete cascade,
   hostname text not null, ip text, mac text, vlan_id int references vlans on delete set null,
   asset_id int references assets on delete set null, notes text);
 create unique index if not exists hosts_ip on hosts(company_id, ip) where ip is not null;
+-- Tabla antigua de puertos; hoy los switches usan switches.layout y switch_conns.
 create table if not exists switch_ports(
   id serial primary key, company_id int not null references companies on delete cascade,
   switch_id int not null references assets on delete cascade, port text not null,
   mode text not null default 'access', vlan_id int references vlans on delete set null,
   tagged text, host_id int references hosts on delete set null, notes text,
   unique(switch_id, port));
+-- Plantillas de etiquetas (tamaño y elementos).
 create table if not exists label_templates(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, width_mm int not null, height_mm int not null, elements jsonb not null);
+-- Topologías de red dibujadas en el editor (el dibujo va en un JSON).
 create table if not exists diagrams(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, data jsonb not null);
+-- Archivos subidos (solo el nombre y datos; el contenido está en disco con nombre aleatorio).
 create table if not exists files(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, description text, size bigint not null, stored text not null,
@@ -108,25 +135,31 @@ alter table people add column if not exists status text not null default 'activo
 alter table people add column if not exists termination_date date;
 alter table people add column if not exists notes text;
 update people set status = 'desvinculado' where not active and status = 'activo';
+-- Auditoría: quién cambió qué y cuándo. Solo se agregan filas.
 create table if not exists audit_log(
   id serial primary key, company_id int, at timestamptz not null default now(),
   username text, action text not null, module text not null, record text, changes jsonb not null default '[]');
+-- Historial de inicios y cierres de sesión, con IP y navegador.
 create table if not exists session_log(
   id serial primary key, at timestamptz not null default now(),
   username text, event text not null, detail text, ip text);
 alter table sessions add column if not exists created_at timestamptz not null default now();
 alter table sessions add column if not exists ip text;
 alter table sessions add column if not exists agent text;
+-- Marcas de equipos.
 create table if not exists brands(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, active boolean not null default true, unique(company_id, name));
+-- Modelos de cada marca.
 create table if not exists models(
   id serial primary key, company_id int not null references companies on delete cascade,
   brand_id int not null references brands, type_id int references asset_types,
   name text not null, specs text, active boolean not null default true, unique(company_id, brand_id, name));
+-- Ubicaciones en árbol (Planta / Bodega / Estante).
 create table if not exists locations(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, address text, active boolean not null default true, unique(company_id, name));
+-- Proveedores.
 create table if not exists suppliers(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, rut text, contact text, phone text, email text,
@@ -137,9 +170,11 @@ alter table assets add column if not exists location_id int references locations
 alter table locations add column if not exists parent_id int references locations;
 alter table locations drop constraint if exists locations_company_id_name_key;
 create unique index if not exists locations_name_in_parent on locations(company_id, coalesce(parent_id, 0), name);
+-- Catálogo de hardware (marca, modelo, categoría).
 create table if not exists hardware(
   id serial primary key, company_id int not null references companies on delete cascade,
   category text not null, name text not null, detail text, active boolean not null default true, unique(company_id, category, name));
+-- Catálogo de software con su versión.
 create table if not exists software(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, version text, category text not null default 'Otro', publisher text, license text,
@@ -153,15 +188,19 @@ alter table assets add column if not exists office_id int references software;
 alter table hardware add column if not exists brand text;
 alter table hardware drop constraint if exists hardware_company_id_category_name_key;
 create unique index if not exists hardware_brand_model on hardware(company_id, category, coalesce(brand, ''), name);
+-- Categorías de hardware.
 create table if not exists hardware_types(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, unique(company_id, name));
+-- Categorías de software.
 create table if not exists software_types(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, unique(company_id, name));
+-- Listas configurables (por ejemplo "Memoria RAM") que un tipo de equipo puede pedir.
 create table if not exists lists(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, type_ids int[] not null default '{}', unique(company_id, name));
+-- Opciones de cada lista configurable.
 create table if not exists list_options(
   id serial primary key, company_id int not null references companies on delete cascade,
   list_id int not null references lists on delete cascade,
@@ -233,6 +272,7 @@ alter table articles alter column visibility set default 'yo';
 update articles set visibility = 'publica' where visibility = 'todos';
 update articles set visibility = 'area' where visibility = 'ti';
 -- Registro de switches y lo conectado en cada puerto.
+-- Switches: datos del equipo y su disposición de puertos (layout) y posición en el mapa (map_x, map_y).
 create table if not exists switches(
   id serial primary key, company_id int not null references companies on delete cascade,
   name text not null, model text, ip text, location text,
@@ -246,6 +286,8 @@ create table if not exists switch_conns(
   host_id int references hosts on delete set null, device text, kind text,
   vlan_id int references vlans on delete set null, notes text,
   unique(switch_id, port), unique(peer_switch_id, peer_port));
+alter table switches add column if not exists map_x int;
+alter table switches add column if not exists map_y int;
 -- Monitoreo por ping: resumen diario por host y cada falla. Se copian los datos del equipo
 -- para que el historial siga legible aunque el host cambie o se elimine.
 alter table hosts add column if not exists device text;

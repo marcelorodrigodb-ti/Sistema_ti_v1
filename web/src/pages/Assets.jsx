@@ -1,3 +1,4 @@
+// Equipos: listado con filtros y exportación, ficha de detalle con trazabilidad y editor.
 import React, { useEffect, useRef, useState } from 'react'
 import { Plus, Search, Trash2, History, FileSpreadsheet, MoreVertical, Printer } from 'lucide-react'
 import { api } from '../api.js'
@@ -7,11 +8,15 @@ import { Attrs } from '../Crud.jsx'
 import { PrintLabels } from './Labels.jsx'
 import { actaCode, actaDue, actaState, actaMonths } from './Operations.jsx'
 
+// Nombres de los estados de un equipo.
 const STATUS = { disponible: 'Disponible', asignado: 'Asignado', reparacion: 'En reparación', baja: 'De baja' }
+// Comparador alfabético en español.
 const az = (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base', numeric: true })
+// Convierte una lista a {id, texto} ordenada para los combos.
 const sorted = list => list.map(x => ({ id: x.id, text: x.name })).sort((a, b) => az(a.text, b.text))
 
 // Catálogos que usan la lista y el formulario.
+// Hook: carga todos los catálogos que usan las pantallas de equipos (tipos, marcas, modelos, áreas, proveedores...).
 function useCatalogs() {
   const [types] = useData('/asset_types')
   const [brands] = useData('/brands')
@@ -26,6 +31,7 @@ function useCatalogs() {
 }
 
 // Descarga lo que se está viendo (respeta los filtros): Excel directo y CSV en el menú de tres puntos.
+// Menú para descargar el inventario filtrado en Excel o CSV.
 function Export({ filter }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -55,6 +61,7 @@ function Export({ filter }) {
   </div>
 }
 
+// Listado de equipos con búsqueda y filtros por tipo, estado, área y compra.
 function List({ cat, company }) {
   const [label, setLabel] = useState(null)
   const [assets, load] = useData('/assets')
@@ -115,6 +122,7 @@ function List({ cat, company }) {
 }
 
 // Primer paso del alta: elegir qué se está ingresando.
+// Formulario de un equipo: datos, compra, garantía, ubicación, accesorios y características según el tipo.
 function Editor({ cat, id }) {
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -198,6 +206,7 @@ function Editor({ cat, id }) {
 }
 
 // Valores de las características según el tipo (las listas guardan el id de la opción).
+// Muestra las características del equipo (solo lectura).
 function AttrsView({ typeId, value }) {
   const [types] = useData('/asset_types')
   const [lists] = useData('/lists')
@@ -213,6 +222,7 @@ function AttrsView({ typeId, value }) {
 }
 
 // Quién lo ha tenido: cada entrega abre un tramo y la devolución siguiente lo cierra.
+// Recorre las actas y arma la línea de tiempo de quién tuvo el equipo.
 function holders(actas, assetId) {
   const rows = []
   for (const a of [...actas].filter(x => !x.voided_at && x.snapshot.lines.some(l => l.asset_id === assetId)).sort((p, q) => p.number - q.number)) {
@@ -223,6 +233,7 @@ function holders(actas, assetId) {
   return rows.reverse()
 }
 
+// Ficha del equipo: datos, quién lo tiene, vigencia del acta, tickets, historial y acciones.
 function Detail({ cat, id, user, company }) {
   const [label, setLabel] = useState(false)
   const [asset, setAsset] = useState(undefined)
@@ -287,6 +298,7 @@ function Detail({ cat, id, user, company }) {
 }
 
 // Rutas: #/assets (lista), #/assets/<id> (ficha) y #/assets/edit/<id> (edición). Los equipos nuevos entran por Carga de activos y stock.
+// Enrutador de la sección: lista, ficha o editor según la dirección.
 export default function Assets({ arg, arg2, user, company }) {
   const cat = useCatalogs()
   if (arg === 'edit' && Number(arg2)) return <Editor key={arg2} cat={cat} id={Number(arg2)} />

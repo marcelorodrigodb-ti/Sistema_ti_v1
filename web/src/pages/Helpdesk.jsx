@@ -6,9 +6,12 @@ import Crud from '../Crud.jsx'
 import { Field, Modal, Table, run } from '../ui.jsx'
 import { notify, confirmDialog } from '../system.jsx'
 
+// Pestañas: categorías de tickets, de conocimiento, plazos y grupos.
 const TABS = [['ticket_categories', 'Categorías', Tags], ['kb_categories', 'Conocimiento', BookOpen], ['grupos', 'Grupos de trabajo', Users], ['plazos', 'Plazos', Clock], ['ticket_replies', 'Respuestas predefinidas', MessageSquareText]]
+// Prioridades de los tickets.
 const PRIORITIES = [['critica', 'Crítica'], ['alta', 'Alta'], ['media', 'Media'], ['baja', 'Baja']]
 
+// Plazo de resolución (horas) de cada prioridad.
 function Deadlines({ user }) {
   const [hours, setHours] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -28,6 +31,7 @@ function Deadlines({ user }) {
 }
 
 // Grupos de trabajo: un grupo reúne usuarios de TI (p. ej. Redes y networking) y los tickets se le pueden asignar.
+// Grupos de atención y sus integrantes.
 function Groups({ user }) {
   const [data, setData] = useState(null)
   const [form, setForm] = useState(null)
@@ -71,6 +75,7 @@ function Groups({ user }) {
   </>
 }
 
+// Pantalla del mantenedor con sus pestañas.
 export default function Helpdesk({ tab, entities, user }) {
   const [id] = TABS.find(t => t[0] === tab) || TABS[0]
   return <div className="container">

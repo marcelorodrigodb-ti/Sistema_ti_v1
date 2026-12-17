@@ -3,23 +3,37 @@ import { Plus, Pencil, Trash2, Zap, Search } from 'lucide-react'
 import { api } from '../api.js'
 import { confirmDialog } from '../system.jsx'
 import { Page, Modal, Field, Select, Table, useData, run } from '../ui.jsx'
+import SwitchMap from './SwitchMap.jsx'
 
+// Tipos de equipo que se conectan a un puerto.
 const KINDS = [['pc', 'PC / notebook'], ['servidor', 'Servidor'], ['impresora', 'Impresora'], ['ap', 'Access Point'], ['telefono', 'Teléfono IP'], ['camara', 'Cámara'], ['router', 'Router / firewall'], ['otro', 'Otro']]
+// Nombre visible de un tipo.
 const kindName = k => KINDS.find(x => x[0] === k)?.[1] || ''
+// Switch vacío para el formulario de alta.
 const BLANK = { name: '', model: '', ip: '', location: '', host_id: '', groups: [] }
+// Grupo de puertos por defecto al agregar uno.
 const NEW_ROW = { name: '', count: 12, kind: 'rj45', speed: '1G', poe: false, copies: 1 }
 // Puertos del switch, numerados seguidos grupo por grupo (los SFP se llaman SFP1, SFP2…).
+// Puertos del switch numerados seguidos, grupo por grupo (los SFP se llaman SFP1, SFP2...).
 const expand = s => { const out = []; let rj = 0, sf = 0; (s.layout || []).forEach((r, row) => { for (let i = 0; i < r.count; i++) out.push({ n: out.length + 1, row, sfp: r.kind === 'sfp', poe: !!r.poe, speed: r.speed, label: r.kind === 'sfp' ? `SFP${++sf}` : String(++rj) }) }); return out }
+// Total de puertos.
 const totalOf = s => (s.layout || []).reduce((t, r) => t + r.count, 0)
+// Nombre visible de un puerto.
 const portName = (s, n) => expand(s)[n - 1]?.label || String(n)
+// Texto de un grupo ("1G PoE", "10G SFP").
 const rowText = r => `${r.speed}${r.kind === 'sfp' ? ' SFP' : r.poe ? ' PoE' : ''}`
+// Lista de enteros de from a to.
 const range = (from, to) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i)
 // El color elegido en el mantenedor de VLAN; si no tiene, uno estable que depende solo de su número.
+// Color de una VLAN: el elegido o uno estable calculado desde su número.
 const vlanColor = v => v.color || `hsl(${Math.round((Number(v.vid) * 137.508) % 360)} 68% 52%)`
 // Número del puerto en blanco o casi negro, según lo claro que sea el fondo elegido.
+// Color del número del puerto (blanco o casi negro) según lo claro del fondo.
 const inkOn = hex => { if (!/^#/.test(hex)) return '#0b1220'; const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return r * 0.299 + g * 0.587 + b * 0.114 > 140 ? '#0b1220' : '#fff' }
+// Convierte pares [id, texto] al formato de las listas.
 const options = list => list.map(([id, text]) => ({ id, text }))
 
+// Redes → Switches. Dos vistas: Frontales (puertos de cada equipo con sus cables) y Mapa (fichas que se mueven y se conectan).
 export default function Switches({ user }) {
   const [data, load] = useData('/switches', { switches: [], links: [] })
   const [hosts] = useData('/hosts')
@@ -34,7 +48,9 @@ export default function Switches({ user }) {
   const [q, setQ] = useState('')       // búsqueda: atenúa los puertos que no coinciden
   const [row, setRow] = useState(null)    // alta o edición de un grupo de puertos
   const [tip, setTip] = useState(null)  // globo propio sobre el puerto
+  const [view, setView] = useState(() => localStorage.getItem('sw-view') === 'map' ? 'map' : 'rack')
   const rack = useRef()
+  const lastSig = useRef('')
   const { switches, links } = data
   const canWrite = !user.readonly
 
@@ -58,19 +74,27 @@ export default function Switches({ user }) {
     const draw = () => {
       const box = rack.current?.getBoundingClientRect()
       if (!box) return
+      // En pantallas grandes la pagina usa zoom CSS: las medidas del navegador vienen ampliadas y hay que devolverlas a la escala del dibujo.
+      const k = box.width / (rack.current.offsetWidth || box.width) || 1
       const point = key => {
         const r = rack.current.querySelector(`[data-port="${key}"]`)?.getBoundingClientRect()
-        return r && { x: r.left + r.width / 2 - box.left, y: r.top + r.height / 2 - box.top }
+        return r && { x: (r.left + r.width / 2 - box.left) / k, y: (r.top + r.height / 2 - box.top) / k }
       }
-      setLines(links.filter(l => l.peer_switch_id).map(l => ({ id: l.id, a: point(`${l.switch_id}-${l.port}`), b: point(`${l.peer_switch_id}-${l.peer_port}`) })).filter(l => l.a && l.b))
+      const next = links.filter(l => l.peer_switch_id).map(l => ({ id: l.id, a: point(`${l.switch_id}-${l.port}`), b: point(`${l.peer_switch_id}-${l.peer_port}`) })).filter(l => l.a && l.b)
+      // Solo se actualiza si algun extremo se movio (evita redibujar sin necesidad).
+      const sig = JSON.stringify(next.map(l => [l.id, Math.round(l.a.x), Math.round(l.a.y), Math.round(l.b.x), Math.round(l.b.y)]))
+      if (sig !== lastSig.current) { lastSig.current = sig; setLines(next) }
     }
     draw()
     const watch = new ResizeObserver(draw)
-    if (rack.current) watch.observe(rack.current)
-    // La pantalla entra con una animación: se vuelve a medir cuando termina.
+    if (rack.current) { watch.observe(rack.current); rack.current.querySelectorAll('.faceplate').forEach(f => watch.observe(f)) }
+    window.addEventListener('resize', draw)
+    // La pantalla entra con una animación y los grupos de puertos se reacomodan (zoom, ancho, fuentes):
+    // se vuelve a medir cuando termina y mientras la página siga abierta.
     const timer = setTimeout(draw, 700)
-    return () => { watch.disconnect(); clearTimeout(timer) }
-  }, [data])
+    const poll = setInterval(draw, 400)
+    return () => { watch.disconnect(); window.removeEventListener('resize', draw); clearTimeout(timer); clearInterval(poll) }
+  }, [data, view])
 
   const set = (k, v) => setForm(s => ({ ...s, [k]: v }))
   const save = e => {
@@ -143,9 +167,12 @@ export default function Switches({ user }) {
   return <Page title="Switches" actions={<>
     <button className="write" onClick={() => setForm(BLANK)}><Plus size={16} /> Nuevo switch</button></>}>
     <div className="sw-tools">
+      <div className="sw-views" role="tablist" aria-label="Vista">
+        {[['rack', 'Frontales'], ['map', 'Mapa']].map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'on' : ''} onClick={() => { setView(id); localStorage.setItem('sw-view', id) }}>{text}</button>)}
+      </div>
       <div className="search sw-search"><Search size={16} /><input placeholder="Buscar equipo, VLAN o puerto…" aria-label="Buscar en los switches" value={q} onChange={e => setQ(e.target.value)} /></div>
       <label className="check"><input type="checkbox" checked={byVlan} onChange={e => { setByVlan(e.target.checked); localStorage.setItem('sw-vlan', e.target.checked ? '1' : '0') }} /> Color por VLAN</label>
-      <label className="check"><input type="checkbox" checked={cables} onChange={e => setCables(e.target.checked)} /> Mostrar cables</label>
+      {view === 'rack' && <label className="check"><input type="checkbox" checked={cables} onChange={e => setCables(e.target.checked)} /> Mostrar cables</label>}
     </div>
     {switches.length > 0 && <div className="sw-stats">
       <div><b>{switches.length}</b><span>switches</span></div>
@@ -161,7 +188,8 @@ export default function Switches({ user }) {
       <span><Zap size={12} /> PoE</span>
     </div>
     {!switches.length && <div className="card muted">Aún no hay switches. Cree el equipo y luego agregue sus grupos de puertos.</div>}
-    <div className="rack" ref={rack}>
+    {view === 'map' ? <SwitchMap switches={switches} links={links} vlans={vlans} status={status} canWrite={canWrite} at={at} totalOf={totalOf} portName={portName} expand={expand} vlanColor={vlanColor} reload={load} />
+    : <div className="rack" ref={rack}>
       {switches.map(s => {
         const state = status.hosts[s.host_id]
         const used = range(1, totalOf(s)).filter(n => at(s, n)).length, all = totalOf(s), plan = expand(s)
@@ -182,7 +210,7 @@ export default function Switches({ user }) {
             {(s.layout || []).map((r, i) => {
               const ps = plan.filter(p => p.row === i)
               const cap = <>{r.name && <b className="gname">{r.name}</b>}<span>{ps[0].label}{ps.length > 1 && `–${ps[ps.length - 1].label}`} · {rowText(r)}</span></>
-              return <div key={i} className={'pgroup' + (r.kind === 'sfp' ? ' uplinks' : '') + (r.count <= 2 ? ' single' : '')} style={{ flex: `${r.count <= 2 ? r.count : Math.ceil(r.count / 2)} 1 ${(r.count <= 2 ? r.count : Math.ceil(r.count / 2)) * 40 + 30}px` }}>
+              return <div key={i} className={'pgroup' + (r.kind === 'sfp' ? ' uplinks' : '') + (r.count <= 2 ? ' single' : '')} style={(() => { const c = r.count <= 2 ? r.count : Math.ceil(r.count / 2), sfp = r.kind === 'sfp'; return { flex: `${c} 1 ${c * (sfp ? 74 : 54) + 30}px`, minWidth: `${c * (sfp ? 74 : 44) + 30}px`, maxWidth: `${c * (sfp ? 90 : 66) + 30}px` } })()}>
                 {canWrite
                   ? <button type="button" className="pgroup-cap write" aria-label={`Editar grupo ${r.name || i + 1}`} onClick={() => setRow({ s, i, ...r, copies: 1 })}>{cap}<Pencil size={11} /></button>
                   : <div className="pgroup-cap">{cap}</div>}
@@ -207,7 +235,7 @@ export default function Switches({ user }) {
           : `M${l.a.x},${l.a.y} C${l.a.x},${(l.a.y + l.b.y) / 2} ${l.b.x},${(l.a.y + l.b.y) / 2} ${l.b.x},${l.b.y}`
         return <path key={l.id} d={d} className={hover === l.id ? 'hot' : ''} />
       })}</svg>}
-    </div>
+    </div>}
 
     {tip && <div className="port-tip" style={{ left: tip.x, top: tip.y }} role="tooltip">{tip.text.split('\n').map((l, i) => i ? <span key={i}>{l}</span> : <b key={i}>{l}</b>)}</div>}
     {form && <Modal title={form.id ? 'Editar switch' : 'Nuevo switch'} onClose={() => setForm(null)}>

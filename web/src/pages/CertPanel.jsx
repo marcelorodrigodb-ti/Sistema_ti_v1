@@ -4,9 +4,11 @@ import { api } from '../api.js'
 import { Modal, Field, useData, run } from '../ui.jsx'
 import { notify } from '../system.jsx'
 
+// Fecha larga.
 const day = v => new Date(v).toLocaleDateString('es', { dateStyle: 'long' })
 
 // Certificado SSL propio: estado, renovación automática y renovación manual.
+// Estado del certificado SSL (vencimientos, nombres cubiertos) y renovación con clave de administrador.
 export default function CertPanel() {
   const [s, load] = useData('/cert/status', {})
   const [ask, setAsk] = useState(null) // { full }

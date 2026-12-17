@@ -6,17 +6,25 @@ import { confirmDialog, notify, DateInput } from '../system.jsx'
 import { Page, Modal, Field, Select, useData, run, fmtDate } from '../ui.jsx'
 import { ActaBody } from '../actaText.jsx'
 
+// Visibilidad de un artículo y su icono.
 const VIS = { publica: ['Pública', Globe], area: ['Área', Building2], yo: ['Solo yo', Lock] }
+// Estados con su etiqueta.
 const STATUS = { publicado: ['Publicado', 'tag disponible'], borrador: ['Borrador', 'tag sign'], archivado: ['Archivado', 'tag baja'] }
+// Órdenes disponibles.
 const SORTS = [['relevancia', 'Relevancia'], ['recientes', 'Más recientes'], ['leidos', 'Más leídos'], ['utiles', 'Mejor valorados']]
+// Artículo en blanco.
 const EMPTY = { title: '', summary: '', category_id: '', status: 'publicado', visibility: 'yo', area_id: '', valid_from: '', valid_until: '', featured: false, tags: '', body: '' }
+// Texto sin tildes y en minúsculas para buscar.
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+// Porcentaje de votos «me sirvió».
 const pct = a => a.helpful + a.not_helpful ? Math.round(100 * a.helpful / (a.helpful + a.not_helpful)) : null
 
 // Relevancia: el título pesa más que las etiquetas, el resumen y el contenido.
+// Puntaje de relevancia de un artículo para las palabras buscadas (el título pesa más).
 const score = (a, words) => words.reduce((t, w) => t + (norm(a.title).includes(w) ? 5 : 0) + (norm(a.tags).includes(w) ? 3 : 0) + (norm(a.summary).includes(w) ? 3 : 0)
   + (norm(a.category).includes(w) ? 2 : 0) + (norm(a.body).includes(w) ? 1 : 0), 0)
 
+// Base de conocimiento: buscador, categorías, artículos, editor, versiones y votos.
 export default function Knowledge({ arg }) {
   const [data, load] = useData('/articles', { rows: [], areas: [], categories: [] })
   const [search, setSearch] = useState('')

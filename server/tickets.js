@@ -11,45 +11,62 @@ import { announce } from './alerts.js'
 import { categoryPath, categoryIds, categoryActive } from './entities.js'
 import { UPLOADS, MAX_ATTACHMENT, MAX_PER_TICKET, cleanName, countAttachments, saveAttachment, removeFiles } from './attachments.js'
 
+// Estados posibles de un ticket.
 export const STATUSES = ['nuevo', 'en proceso', 'pendiente', 'resuelto', 'cerrado']
+// Estados que cuentan como abiertos.
 export const OPEN = ['nuevo', 'en proceso', 'pendiente']
+// Prioridades.
 export const PRIORITIES = ['baja', 'media', 'alta', 'critica']
+// Tipos de ticket.
 export const KINDS = ['incidente', 'requerimiento', 'problema', 'cambio']
+// Por dónde llegó el ticket.
 export const CHANNELS = ['web', 'correo', 'telefono', 'presencial']
 // Horas para resolver según la prioridad; el plazo corre desde que se crea el ticket.
+// Plazo de resolución por defecto (horas) según la prioridad; se puede cambiar en Mantenedores → Mesa de ayuda.
 export const SLA_HOURS = { critica: 4, alta: 8, media: 24, baja: 72 }
+// Nombre del módulo en la auditoría.
 const MODULE = 'Tickets'
 
 // Plazos de la empresa (Mantenedores → Mesa de ayuda); lo que no se ha cambiado usa SLA_HOURS.
+// Plazos vigentes de una empresa (los guardados, o los por defecto).
 export const slaFor = async (company, run = q) => ({ ...SLA_HOURS,
   ...Object.fromEntries((await run('select priority, hours from ticket_sla where company_id = $1', [company])).map(r => [r.priority, r.hours])) })
 
+// Admin y TI atienden tickets; los demás solo ven los suyos.
 const isStaff = u => ['admin', 'ti'].includes(u.role)
+// Valida un entero positivo.
 const int = (v, label) => { const n = Number(v); if (!Number.isInteger(n) || n <= 0) throw fail(400, `${label} inválido`); return n }
+// Valida que el valor esté en la lista permitida.
 const oneOf = (v, list, label) => { if (!list.includes(v)) throw fail(400, `${label} inválido`); return v }
+// Limpia y valida un texto (largo máximo y obligatoriedad).
 const text = (v, max, label, required = false) => {
   const s = String(v ?? '').trim()
   if (required && !s) throw fail(400, `Falta ${label.toLowerCase()}`)
   if (s.length > max) throw fail(400, `${label}: máximo ${max} caracteres`)
   return s || null
 }
+// Normaliza las etiquetas (sin repetidas).
 const tags = v => [...new Set((Array.isArray(v) ? v : String(v ?? '').split(','))
   .map(t => String(t).trim().toLowerCase().replace(/\s+/g, '-').slice(0, 30)).filter(Boolean))].slice(0, 10)
 
+// Consulta base de un ticket con su grupo, solicitante, responsable y categoría.
 const SELECT = `select t.*, g.name as group_name, coalesce(p.name, t.source_name, t.source_email) as requester, a.code as asset, ${categoryPath('c')} as category, ${categoryIds('c')} as category_ids, coalesce(ap.name, au.username) as assignee,
     (t.status in ('nuevo','en proceso','pendiente') and t.due_at is not null and t.due_at < now()) as overdue
   from tickets t left join people p on p.id = t.requester_id left join assets a on a.id = t.asset_id
   left join ticket_groups g on g.id = t.group_id left join ticket_categories c on c.id = t.category_id left join users au on au.id = t.assignee_id left join people ap on ap.id = au.person_id`
 
 // Cada persona ve sus propios tickets; el equipo de TI ve todos.
+// Fragmento SQL: quien no es de TI solo ve los tickets que pidió.
 const visible = (req, alias = 't') => isStaff(req.user) ? '' : ` and ${alias}.requester_id = ${Number(req.user.person_id) || 0}`
 
+// Carga un ticket y comprueba que el usuario pueda verlo.
 async function load(req, id, run = q) {
   const [t] = await run(`${SELECT} where t.id = $1 and t.company_id = $2${visible(req)}`, [id, req.company])
   if (!t) throw fail(404, 'No existe')
   return t
 }
 
+// Comprueba que un id referenciado exista en la empresa.
 async function check(run, table, id, company, label) {
   if (id == null) return null
   const [row] = await run(`select 1 from ${table} where id = $1 and company_id = $2`, [int(id, label), company])
@@ -58,10 +75,13 @@ async function check(run, table, id, company, label) {
 }
 
 // Quién puede atender tickets: TI, o un usuario con un perfil que incluya Tickets.
+// Condición SQL: usuarios que pueden ser responsables de tickets (admin, TI o perfil con acceso a Tickets).
 const AGENT = "(u.role in ('admin','ti') or exists (select 1 from profiles pr where pr.id = u.profile_id and pr.perms ? 'tickets'))"
+// Integrantes de un grupo de atención.
 const members = async (run, group) => (await run('select user_id from ticket_group_members where group_id = $1', [group])).map(r => r.user_id)
 
 // Con un grupo elegido, el responsable debe ser de ese grupo.
+// Comprueba que el responsable elegido sea un agente válido (y del grupo, si se indicó).
 async function agent(run, id, company, group = null) {
   if (id == null) return null
   const [u] = await run(`select u.id from users u where u.id = $1 and u.company_id = $2 and u.active and ${AGENT}`, [int(id, 'Responsable'), company])
@@ -70,6 +90,7 @@ async function agent(run, id, company, group = null) {
   return u.id
 }
 
+// Comprueba que el grupo exista y esté activo.
 const activeGroup = async (run, id, company) => {
   if (id == null || id === '') return null
   const [g] = await run('select id from ticket_groups where id = $1 and company_id = $2 and active', [int(id, 'Grupo'), company])
@@ -77,16 +98,20 @@ const activeGroup = async (run, id, company) => {
   return g.id
 }
 
+// Agrega un evento al historial del ticket (respuesta, nota interna, cambio de estado...).
 const event = (run, req, ticket, kind, body, { internal = false, meta = null } = {}) =>
   run('insert into ticket_events(company_id, ticket_id, kind, internal, user_id, author, body, meta) values ($1,$2,$3,$4,$5,$6,$7,$8)',
     [req.company, ticket, kind, internal, req.user.id, req.user.username, body, meta && JSON.stringify(meta)])
 
+// Escapa texto para HTML.
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
 // Aviso a TI de lo que hace quien solicita; el envío corre aparte y no demora la respuesta.
+// Avisa por Telegram o correo un hecho del ticket (nuevo, vencido, resuelto).
 const tell = (req, event, title, number, subject) => announce(event, `${title} #${number}\n${esc(subject)}\nDe: ${esc(req.user.username)}`,
   `${title.replace(/<[^>]+>/g, '')} #${number}: ${subject}`, `#${number} · ${subject}`, req.company).catch(e => console.error('No se pudo avisar el ticket:', e.message))
 
 // Avisa una sola vez cada ticket que se pasa del plazo (solo los vencidos en las últimas 24 horas).
+// Revisa los tickets con plazo vencido y avisa una sola vez.
 async function overdueRound() {
   const late = await q(`update tickets set overdue_notified_at = now() where status in ('nuevo','en proceso') and due_at < now() and due_at > now() - interval '1 day'
     and (overdue_notified_at is null or overdue_notified_at < due_at) returning id`)
@@ -101,14 +126,18 @@ async function overdueRound() {
   }
 }
 
+// Nombres legibles de los campos para el historial de cambios.
 const label = { status: 'Estado', priority: 'Prioridad', kind: 'Tipo', category_id: 'Categoría', assignee_id: 'Responsable', group_id: 'Grupo', asset_id: 'Equipo', requester_id: 'Solicitante', title: 'Asunto', tags: 'Etiquetas' }
 
+// Lista de agentes de la empresa.
 const agents = (company, run = q) => run(`select u.id, coalesce(p.name, u.username) as name from users u left join people p on p.id = u.person_id
   where u.company_id = $1 and u.active and ${AGENT} order by 2`, [company])
+// Lista de grupos de atención.
 const groups = (company, onlyActive = false) => q(`select g.id, g.name, g.active, coalesce(array_agg(m.user_id) filter (where m.user_id is not null), '{}') as members,
     (select count(*)::int from tickets t where t.group_id = g.id and t.status in ('nuevo','en proceso','pendiente')) as open
   from ticket_groups g left join ticket_group_members m on m.group_id = g.id where g.company_id = $1${onlyActive ? ' and g.active' : ''} group by g.id order by g.name`, [company])
 
+// Rutas de la mesa de ayuda. Cualquier usuario crea y ve lo suyo; TI atiende todo.
 export function ticketRoutes(app, wrap) {
   const IT = allow('admin', 'ti')
 
@@ -117,6 +146,7 @@ export function ticketRoutes(app, wrap) {
   setInterval(sweep, 5 * 60_000).unref()
 
   // Datos para los formularios y filtros.
+  // Datos para los formularios: categorías, agentes, grupos, plazos y listas.
   app.get('/api/helpdesk/meta', wrap(async (req, res) => {
     const staff = isStaff(req.user)
     res.json({
@@ -142,7 +172,9 @@ export function ticketRoutes(app, wrap) {
     await run('delete from ticket_group_members where group_id = $1', [group])
     for (const u of ids) await run('insert into ticket_group_members(group_id, user_id) values ($1,$2)', [group, u])
   }
+  // Lista de grupos de atención.
   app.get('/api/helpdesk-groups', IT, wrap(async (req, res) => res.json({ groups: await groups(req.company), agents: await agents(req.company) })))
+  // Crea un grupo.
   app.post('/api/helpdesk-groups', IT, wrap(async (req, res) => {
     await tx(async run => {
       const d = await groupData(req, run)
@@ -152,6 +184,7 @@ export function ticketRoutes(app, wrap) {
     })
     res.json({ ok: true })
   }))
+  // Modifica un grupo y sus integrantes.
   app.put('/api/helpdesk-groups/:id', IT, wrap(async (req, res) => {
     await tx(async run => {
       const id = int(req.params.id, 'Grupo')
@@ -168,6 +201,7 @@ export function ticketRoutes(app, wrap) {
     })
     res.json({ ok: true })
   }))
+  // Elimina un grupo (si no tiene tickets abiertos).
   app.delete('/api/helpdesk-groups/:id', IT, wrap(async (req, res) => {
     // Los tickets del grupo quedan sin grupo; su historial no se pierde.
     const [g] = await q('delete from ticket_groups where id = $1 and company_id = $2 returning name', [int(req.params.id, 'Grupo'), req.company])
@@ -175,7 +209,9 @@ export function ticketRoutes(app, wrap) {
     res.json({ ok: true })
   }))
 
+  // Plazos de resolución vigentes.
   app.get('/api/helpdesk-sla', IT, wrap(async (req, res) => res.json(await slaFor(req.company))))
+  // Cambia los plazos.
   app.put('/api/helpdesk-sla', IT, wrap(async (req, res) => {
     const hours = PRIORITIES.map(p => Number(req.body?.[p]))
     if (hours.some(h => !Number.isInteger(h) || h < 1 || h > 2160)) throw fail(400, 'Cada plazo debe ser de 1 a 2160 horas')
@@ -187,9 +223,11 @@ export function ticketRoutes(app, wrap) {
     res.json({ ok: true })
   }))
 
+  // Lista los tickets que el usuario puede ver, con filtros.
   app.get('/api/helpdesk', wrap(async (req, res) =>
     res.json(await q(`${SELECT} where t.company_id = $1${visible(req)} order by t.updated_at desc, t.id desc limit 1000`, [req.company]))))
 
+  // Un ticket con su historial.
   app.get('/api/helpdesk/:id', wrap(async (req, res) => {
     const t = await load(req, int(req.params.id, 'Ticket'))
     const events = await q(`select id, at, kind, internal, author, body, meta from ticket_events
@@ -201,6 +239,7 @@ export function ticketRoutes(app, wrap) {
   }))
 
   // El archivo llega tal cual en el cuerpo (ver index.js: estas rutas no pasan por el lector de JSON).
+  // Sube un adjunto al ticket.
   app.post('/api/helpdesk/:id/attachments', wrap(async (req, res) => {
     const t = await load(req, int(req.params.id, 'Ticket'))
     if (t.status === 'cerrado') throw fail(400, 'El ticket está cerrado')
@@ -221,6 +260,7 @@ export function ticketRoutes(app, wrap) {
     res.json({ ok: true })
   }))
 
+  // Descarga un adjunto (siempre como archivo).
   app.get('/api/helpdesk/:id/attachments/:file', wrap(async (req, res) => {
     const t = await load(req, int(req.params.id, 'Ticket'))
     const [f] = await q(`select name, stored from ticket_attachments where id = $1 and ticket_id = $2 and company_id = $3${isStaff(req.user) ? '' : ' and not internal'}`,
@@ -229,6 +269,7 @@ export function ticketRoutes(app, wrap) {
     res.type('application/octet-stream').download(path.join(UPLOADS, f.stored), f.name)
   }))
 
+  // Crea un ticket.
   app.post('/api/helpdesk', wrap(async (req, res) => {
     const b = req.body, staff = isStaff(req.user)
     const out = await tx(async run => {
@@ -253,6 +294,7 @@ export function ticketRoutes(app, wrap) {
   }))
 
   // Respuesta pública o nota interna (solo TI).
+  // Responde al ticket (público o nota interna) y avisa al solicitante.
   app.post('/api/helpdesk/:id/reply', wrap(async (req, res) => {
     const staff = isStaff(req.user), id = int(req.params.id, 'Ticket')
     const body = text(req.body.body, 5000, 'Mensaje', true), internal = staff && !!req.body.internal
@@ -275,6 +317,7 @@ export function ticketRoutes(app, wrap) {
     res.json({ ok: true })
   }))
 
+  // Cambia estado, prioridad, responsable, categoría... y deja cada cambio en el historial.
   app.put('/api/helpdesk/:id', wrap(async (req, res) => {
     const staff = isStaff(req.user), id = int(req.params.id, 'Ticket'), b = req.body
     let solved = null
@@ -337,6 +380,7 @@ export function ticketRoutes(app, wrap) {
     res.json({ ok: true })
   }))
 
+  // Elimina un ticket y sus adjuntos (solo administradores).
   app.delete('/api/helpdesk/:id', allow('admin'), wrap(async (req, res) => {
     const id = int(req.params.id, 'Ticket')
     const files = await q('select stored from ticket_attachments where ticket_id = $1 and company_id = $2', [id, req.company])

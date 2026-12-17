@@ -1,13 +1,17 @@
+// Auditoría (solo administradores): movimientos sobre los datos e historial de sesiones, con filtros, páginas y limpieza.
 import React, { useState } from 'react'
 import { ChevronLeft, ChevronRight, History, KeyRound, LogIn, LogOut, ShieldAlert, Trash2 } from 'lucide-react'
 import { Table, Field, Select, DateInput, Modal, useData, run } from '../ui.jsx'
 import { api } from '../api.js'
 import { notify } from '../system.jsx'
 
+// Fecha y hora local legible.
 const when = v => new Date(v).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })
+// Icono y color de cada tipo de evento de sesión.
 const EVENTS = { 'Inicio de sesión': ['disponible', LogIn], 'Cierre de sesión': ['', LogOut], 'Intento fallido': ['reparacion', ShieldAlert], 'Cambio de clave': ['', KeyRound] }
 
 // Filtros que se aplican al pulsar "Filtrar".
+// Barra de filtros reutilizable (campos, texto y rango de fechas).
 export function Filters({ fields, options, placeholder, onApply }) {
   const [f, setF] = useState({})
   const set = (k, v) => setF(s => ({ ...s, [k]: v }))
@@ -20,9 +24,11 @@ export function Filters({ fields, options, placeholder, onApply }) {
   </form>
 }
 
+// Convierte los filtros a parámetros de la URL.
 const query = f => new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString()
 
 // Filtros y página actual; al filtrar o cambiar el tamaño se vuelve a la primera.
+// Hook: carga una lista paginada con filtros y devuelve [datos, aplicar filtros, paginador].
 export function usePaged(path, initial) {
   const [state, setState] = useState({ page: 1, size: 25 })
   const [d] = useData(path + '?' + query(state), initial)
@@ -40,6 +46,7 @@ export function usePaged(path, initial) {
   return [d, apply, pager]
 }
 
+// Tabla de modificaciones (quién, qué, antes y después).
 function Changes() {
   const [d, apply, pager] = usePaged('/audit/changes', { rows: [], options: {} })
   return <>
@@ -57,8 +64,10 @@ function Changes() {
 }
 
 // Minutos que duró (o lleva) una sesión.
+// Minutos entre dos instantes.
 const minutes = (from, to) => { const m = Math.round((new Date(to || Date.now()) - new Date(from)) / 60_000); return m < 1 ? '<1 min' : `${m} min` }
 
+// Tabla de inicios y cierres de sesión con IP, navegador y duración.
 function Sessions() {
   const [d, apply, pager] = usePaged('/audit/sessions', { rows: [], options: {}, open: [] })
   return <>
@@ -81,8 +90,10 @@ function Sessions() {
   </>
 }
 
+// Antigüedades que se pueden borrar.
 const AGES = [{ id: '30', text: 'Lo anterior a 30 días' }, { id: '60', text: 'Lo anterior a 60 días' }, { id: '7', text: 'Lo anterior a 7 días' }, { id: '0', text: 'Todo el historial' }]
 
+// Ventana para eliminar registros antiguos (pide la clave del administrador).
 function Purge({ what, label, onClose }) {
   const [days, setDays] = useState('30')
   const [password, setPassword] = useState('')
@@ -108,6 +119,7 @@ function Purge({ what, label, onClose }) {
 }
 
 // Saca del sistema a todos los demás (la sesión de quien lo pide se mantiene).
+// Ventana para cerrar todas las sesiones menos la propia (pide la clave).
 function CloseSessions({ onClose }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -130,6 +142,7 @@ function CloseSessions({ onClose }) {
   </Modal>
 }
 
+// Pantalla con sus dos pestañas.
 export default function Auditoria({ tab }) {
   const [closing, setClosing] = useState(false)
   const [purging, setPurging] = useState(false)

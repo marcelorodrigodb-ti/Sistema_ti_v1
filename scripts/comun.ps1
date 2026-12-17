@@ -1,15 +1,21 @@
 # Funciones compartidas por los scripts de instalacion.
+# Cualquier error detiene el script (nada sigue a medias).
 $ErrorActionPreference = 'Stop'
 # SISTEMA_RAIZ la fija el actualizador, que corre desde una copia temporal de si mismo.
+# Carpeta del sistema: la que contiene scripts\ (o SISTEMA_RAIZ, que usa el actualizador al ejecutarse desde una copia temporal).
 $Raiz = if ($env:SISTEMA_RAIZ) { $env:SISTEMA_RAIZ } else { Split-Path $PSScriptRoot -Parent }
+# Nombre de la tarea programada que mantiene el sistema en marcha.
 $Tarea = 'Sistema TI'
+# Nombre de la regla de firewall del puerto del sistema.
 $ReglaFirewall = 'Sistema TI (HTTPS)'
 
+# Mensajes de avance con color: titulo de paso, correcto, aviso y error.
 function Paso($texto) { Write-Host "`n== $texto ==" -ForegroundColor Cyan }
 function Bien($texto) { Write-Host "  [OK]    $texto" -ForegroundColor Green }
 function Aviso($texto) { Write-Host "  [AVISO] $texto" -ForegroundColor Yellow }
 function Mal($texto) { Write-Host "  [ERROR] $texto" -ForegroundColor Red }
 
+# Detiene el script si no se ejecuta como administrador de Windows.
 function Exigir-Administrador {
     $yo = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
     if (-not $yo.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -18,6 +24,7 @@ function Exigir-Administrador {
 }
 
 # Carpeta bin de la version mas nueva de PostgreSQL instalada, o $null.
+# Carpeta bin de la instalacion de PostgreSQL mas nueva (donde estan psql y pg_dump).
 function Buscar-PostgreSQL {
     $base = Join-Path $env:ProgramFiles 'PostgreSQL'
     Get-ChildItem $base -Directory -ErrorAction SilentlyContinue |
@@ -39,6 +46,7 @@ function Leer-Env {
 }
 
 # Cambia o agrega valores en .env (si no existe, parte de .env.example). Sin BOM: Node lo exige.
+# Escribe o actualiza claves en .env sin tocar las demas (sin BOM, para que Node lo lea bien).
 function Guardar-Env([hashtable]$valores) {
     $ruta = Join-Path $Raiz '.env'
     $origen = if (Test-Path $ruta) { $ruta } else { Join-Path $Raiz '.env.example' }
@@ -51,9 +59,11 @@ function Guardar-Env([hashtable]$valores) {
     [IO.File]::WriteAllLines($ruta, $lineas, (New-Object Text.UTF8Encoding $false))
 }
 
+# Puerto configurado en .env (PORT) o 3501.
 function Puerto-Sistema { $p = (Leer-Env)['PORT']; if ($p) { [int]$p } else { 3501 } }
 
 # Detiene si la tarea o la regla ya pertenecen a una instalacion en otra carpeta.
+# Si ya hay un servicio instalado desde OTRA carpeta, se niega a modificarlo (evita pisar otra instalacion).
 function Exigir-MismaCarpeta {
     $t = Get-ScheduledTask -TaskName $Tarea -ErrorAction SilentlyContinue
     if ($t -and $t.Actions[0].WorkingDirectory -and $t.Actions[0].WorkingDirectory.TrimEnd('\') -ne $Raiz.TrimEnd('\')) {
@@ -62,14 +72,17 @@ function Exigir-MismaCarpeta {
 }
 
 # Ejecuta un programa externo y se detiene si falla.
+# Ejecuta un programa y detiene el script si termina con error.
 function Ejecutar([string]$programa, [string[]]$argumentos) {
     & $programa @argumentos
     if ($LASTEXITCODE -ne 0) { throw "$programa termino con codigo $LASTEXITCODE" }
 }
 
+# Version que declara el package.json de una carpeta.
 function Version-De([string]$carpeta) { (Get-Content (Join-Path $carpeta 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version }
 
 # pg_dump de la base configurada en .env. Devuelve la ruta del archivo.
+# Copia de seguridad de la base con pg_dump (formato comprimido) en la carpeta indicada.
 function Respaldar-Base([string]$destino, [string]$nombre = 'base') {
     $e = Leer-Env
     $bin = Buscar-PostgreSQL
@@ -83,6 +96,7 @@ function Respaldar-Base([string]$destino, [string]$nombre = 'base') {
 }
 
 # Espera a que nadie escuche el puerto. Si un node de este sistema quedo colgado, lo cierra.
+# Espera a que el sistema deje de escuchar en su puerto (tras detenerlo).
 function Esperar-PuertoLibre([int]$puerto, [int]$segundos = 20) {
     $limite = (Get-Date).AddSeconds($segundos)
     $cerrado = $false

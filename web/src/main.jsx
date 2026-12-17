@@ -1,3 +1,5 @@
+// Punto de entrada de la interfaz: arma el menú según el rol o perfil del usuario, enruta por el hash de la URL (#/pantalla)
+// y carga cada pantalla bajo demanda (lazy) para que el primer arranque sea liviano.
 import { watchIdle } from './idle.js'
 import React, { Suspense, lazy, useCallback, useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -34,6 +36,7 @@ import Hosts from './pages/Hosts.jsx'
 import Problems from './pages/Problems.jsx'
 import NetAlerts from './pages/NetAlerts.jsx'
 // Las etiquetas (QR y códigos de barra) se descargan solo al abrirlas.
+// Pantallas cargadas bajo demanda: el navegador solo baja el código de la que se abre.
 const Topologies = lazy(() => import('./pages/Topologies.jsx'))
 const Monitor = lazy(() => import('./pages/Monitor.jsx'))
 const Switches = lazy(() => import('./pages/Switches.jsx'))
@@ -44,8 +47,10 @@ const Reports = lazy(() => import('./pages/Reports.jsx'))
 const Documents = lazy(() => import('./pages/Documents.jsx'))
 const SystemBackups = lazy(() => import('./pages/SystemBackups.jsx'))
 
+// Roles que ven cada grupo de pantallas del menú.
 const ADMIN = ['admin'], IT = ['admin', 'ti'], HR = ['admin', 'ti', 'rrhh'], BOSS = [...HR, 'jefe'], ALL = [...BOSS, 'usuario']
 
+// Menú lateral: [grupo, [[id de pantalla, nombre, roles que la ven, icono]...]].
 const MENU = [
   ['General', [['panel', 'Panel', IT, LayoutDashboard], ['reports', 'Reportes', IT, BarChart3]]],
   ['Carga de activos y stock', [['guides', 'Guías de ingreso', IT, PackagePlus], ['manual', 'Ingreso manual', IT, SquarePen], ['initial', 'Stock inicial', IT, Boxes]]],
@@ -58,12 +63,15 @@ const MENU = [
 ]
 
 // Pantallas a las que se llega desde Mantenedores: [ruta, título, roles].
+// Secciones de Mantenedores: [id, nombre, roles].
 const SUB = [['personas', 'Gestión de personas', HR], ['cost_centers', 'Centros de costo y proveedores', HR], ['companies', 'Empresa', IT],
   ['equipos', 'Equipamiento TI', IT], ['vlans', 'VLAN', IT], ['mesa', 'Mesa de ayuda', IT]]
 
 // Sección de Mantenedores → permiso del perfil que la abre.
+// Sección de Mantenedores -> módulo de permisos (para los perfiles).
 const SECTION = { personas: 'm_personas', cost_centers: 'm_costs', equipos: 'm_equipos', vlans: 'm_vlans', companies: 'm_company', mesa: 'm_tickets' }
 
+// Hook: devuelve las partes de la ruta actual (#/pantalla/argumento) y se actualiza al navegar.
 function useHash() {
   const [hash, setHash] = useState(location.hash)
   useEffect(() => {
@@ -74,6 +82,7 @@ function useHash() {
   return hash.replace(/^#\/?/, '').split('/')
 }
 
+// Hook: tema claro u oscuro; se recuerda en el navegador.
 function useTheme() {
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('theme', theme) }, [theme])
@@ -84,11 +93,13 @@ function useTheme() {
 
 // Reloj de la barra superior. Tiene su propio estado para que cada segundo no redibuje el resto de la aplicación.
 // Semana ISO 8601: parte el lunes y la semana 1 es la que tiene el primer jueves del año.
+// Número de semana ISO de una fecha.
 const isoWeek = d => {
   const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
   t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7))
   return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 86_400_000 + 1) / 7)
 }
+// Reloj y fecha del encabezado.
 function Clock() {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -105,7 +116,9 @@ function Clock() {
 }
 
 // Campana: despliega lo que requiere atención (red caída, renovaciones y stock), con enlace a cada cosa.
+// Máximo de avisos que muestra la campana.
 const BELL_MAX = 8
+// Campana del encabezado: hosts caídos, equipos por vencer y stock bajo; se actualiza sola.
 function Alerts() {
   const [a, setA] = useState({ count: 0, down: 0, hosts: [], assets: [], stock: [] })
   const [open, setOpen] = useState(false)
@@ -144,7 +157,9 @@ function Alerts() {
 
 // Icono de la pestaña: el de la empresa activa, o el del sistema si no tiene.
 // Sin icono propio, el del sistema se anima: un pulso recorre el monitor (se omite con «reducir movimiento»).
+// Temporizador de la animación del icono de la pestaña.
 let faviconTimer = null
+// Dibuja el icono animado (un pulso) cuando hay hosts caídos.
 function animateFavicon(link) {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64
   const g = canvas.getContext('2d')
@@ -168,6 +183,7 @@ function animateFavicon(link) {
   }
   frame(); faviconTimer = setInterval(frame, 120)
 }
+// Cambia el icono de la pestaña.
 function setFavicon(url) {
   clearInterval(faviconTimer); faviconTimer = null
   let link = document.querySelector('link[rel=icon]')
@@ -178,6 +194,7 @@ function setFavicon(url) {
 }
 setFavicon(null)   // antes de iniciar sesión (login) también se anima
 
+// Componente raíz: sesión, carga del usuario, menú, cabecera y la pantalla activa.
 function App() {
   const [logged, setLogged] = useState(!!store.token)
   useEffect(() => { if (logged) return watchIdle() }, [logged])

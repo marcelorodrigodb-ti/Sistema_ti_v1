@@ -5,10 +5,13 @@ import { search } from './audit.js'
 import { beat, evaluate, purgeAlertLog } from './alerts.js'
 import { latest, measure, minutes, monitored } from './netstatus.js'
 
+// Cada cuántos segundos corre una vuelta de monitoreo.
 const SECONDS = Math.max(10, Number(process.env.PING_SECONDS) || 60)
+// Días que se conservan las fallas y el resumen diario.
 const ERROR_DAYS = 90, DAILY_DAYS = 365
 
 // Qué equipo es cada host: lo escrito en el host; si no, el activo o el switch ligados.
+// Datos de cada host con el nombre del equipo o switch ligado.
 const describe = company => q(`select h.id, h.ip, h.hostname,
     coalesce(h.device, t.name, case when s.id is not null then 'Switch' end) as device,
     coalesce(h.brand, a.brand) as brand, coalesce(h.model, a.model, s.model) as model
@@ -16,6 +19,7 @@ const describe = company => q(`select h.id, h.ip, h.hostname,
   left join lateral (select id, model from switches where host_id = h.id limit 1) s on true
   where h.company_id = $1`, [company])
 
+// Mide los hosts de una empresa, guarda el resumen diario y las fallas y avisa por las alertas.
 async function record(company) {
   // Solo los que ya cumplieron su intervalo (con 5 s de holgura para no saltarse una vuelta).
   const due = (await monitored(company)).filter(h => {
@@ -40,7 +44,9 @@ async function record(company) {
   await evaluate(company, rows, result).catch(e => console.error('No se pudieron evaluar las alertas:', e.message))
 }
 
+// Evita que dos vueltas se pisen.
 let running = false
+// Una vuelta completa: todas las empresas, solo los hosts que ya les toca.
 async function round() {
   if (running) return // con muchos equipos caídos una vuelta puede tardar más que el intervalo
   running = true
@@ -57,15 +63,19 @@ async function round() {
   } finally { running = false }
 }
 
+// Arranca el monitoreo continuo.
 export function startMonitor() {
   setTimeout(round, 3000).unref()
   setInterval(round, SECONDS * 1000).unref()
 }
 
+// Rutas de Redes → Monitoreo.
 export function monitorRoutes(app, wrap) {
   const IT = allow('admin', 'ti')
+  // Resumen diario de disponibilidad por host.
   app.get('/api/monitor/daily', IT, wrap(async (req, res) =>
     res.json(await search('ping_daily', req.query, ['name', 'device'], ['name', 'ip', 'device', 'brand', 'model'], { company: req.company, date: 'day', order: 'day desc, lower(name)' }))))
+  // Últimas fallas registradas.
   app.get('/api/monitor/errors', IT, wrap(async (req, res) =>
     res.json(await search('ping_errors', req.query, ['name', 'device'], ['name', 'ip', 'device', 'brand', 'model'], { company: req.company }))))
 }

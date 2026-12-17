@@ -5,6 +5,7 @@ import { Field } from '../ui.jsx'
 import { RULES } from './password.js'
 
 // Primer ingreso con clave temporal: no se puede usar el sistema hasta elegir una propia.
+// Pantalla obligatoria al entrar con una clave temporal: pide la nueva (con las reglas) antes de seguir.
 export default function ChangePassword({ user, onDone, onExit }) {
   const [form, setForm] = useState({ current: '', password: '', again: '' })
   const [error, setError] = useState('')

@@ -5,10 +5,14 @@ import { api } from '../api.js'
 import { useData, run, Select, Field } from '../ui.jsx'
 import { confirmDialog } from '../system.jsx'
 
+// Orden alfabético en español.
 const compare = (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base', numeric: true })
+// Tipos de dato que puede pedir un formulario.
 const KINDS = [{ id: 'list', text: 'Lista de opciones' }, { id: 'text', text: 'Texto' }, { id: 'number', text: 'Número' }, { id: 'date', text: 'Fecha' }, { id: 'bool', text: 'Sí / No' }]
+// "1 cosa" / "3 cosas".
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
+// Editor del formulario de cada tipo de equipo: qué datos se piden, su orden y si son obligatorios.
 export default function Forms() {
   const [types, loadTypes] = useData('/asset_types')
   const [lists] = useData('/lists')

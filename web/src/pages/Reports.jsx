@@ -5,16 +5,21 @@ import { api } from '../api.js'
 import { run } from '../ui.jsx'
 import { actaCode } from './Operations.jsx'
 
+// Pestañas de Reportes.
 const TABS = [['activos', 'Activos'], ['actas', 'Entregas y actas'], ['insumos', 'Insumos'], ['tickets', 'Tickets']]
+// Texto introductorio de cada pestaña.
 const INTRO = {
   activos: 'Cómo está el inventario: dónde están los equipos, en qué estado y cuánto valen.',
   actas: 'Entregas, vigencia de las actas y quién tiene qué.',
   insumos: 'Qué insumos se entregan, a qué áreas y cuáles se están acabando.',
   tickets: 'Cómo va el soporte: volumen, tiempos de resolución y qué equipos dan más problemas.'
 }
+// Iconos de las tarjetas.
 const ICONS = { boxes: Boxes, laptop: Laptop, wrench: Wrench, dollar: DollarSign, check: CheckCircle2, clock: Clock, alert: TriangleAlert, sign: FilePenLine, truck: Truck, printer: Printer, ticket: Ticket, inbox: Inbox, timer: Timer }
+// Colores de los gráficos.
 const PALETTE = ['#4f6bed', '#10b981', '#f59e0b', '#94a3b8', '#ec4899', '#06b6d4', '#8b5cf6', '#ef4444']
 
+// Gráfico de anillo.
 function Donut({ data, caption }) {
   const total = data.reduce((s, d) => s + d.value, 0), R = 62, C = 2 * Math.PI * R
   let off = 0
@@ -29,6 +34,7 @@ function Donut({ data, caption }) {
   </div>
 }
 
+// Gráfico de barras horizontales.
 function Bars({ data }) {
   const max = Math.max(1, ...data.map(d => d.value))
   return <div className="rp-bars">{data.map((d, i) => <div key={i}>
@@ -36,12 +42,14 @@ function Bars({ data }) {
     <div><i style={{ width: d.value / max * 100 + '%' }} /></div></div>)}</div>
 }
 
+// Gráfico por meses.
 function Months({ data }) {
   const max = Math.max(1, ...data.map(d => d.value))
   return <div className="rp-months">{data.map((d, i) => <div key={i} title={`${d.label}: ${d.value}`}>
     <small>{d.value || ''}</small><span style={{ height: d.value ? Math.max(4, d.value / max * 100) + '%' : 2 }} className={d.value ? 'on' : ''} /><em>{d.label}</em></div>)}</div>
 }
 
+// Un bloque del reporte (tabla o gráfico).
 function Block({ s }) {
   const empty = s.type === 'table' ? !s.rows.length : !s.data.length || s.data.every(d => !d.value)
   return <section className={'card rp-card' + (s.wide || s.type === 'months' ? ' wide' : '')}>
@@ -54,6 +62,7 @@ function Block({ s }) {
 }
 
 // Excel en español abre bien un CSV con BOM y «;».
+// Descarga un bloque como CSV.
 function exportCsv(name, d) {
   const cell = v => { const t = String(v ?? ''); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t }
   const rows = [['Indicador', 'Valor', 'Detalle'], ...d.kpis.map(k => [k.label, k.value, k.sub])]
@@ -67,6 +76,7 @@ function exportCsv(name, d) {
   URL.revokeObjectURL(url)
 }
 
+// Reportes: pide al servidor la pestaña elegida y dibuja tarjetas y bloques.
 export default function Reports({ arg }) {
   const tab = TABS.some(t => t[0] === arg) ? arg : 'activos'
   const [months, setMonths] = useState('12')

@@ -1,8 +1,11 @@
+// Cierre por inactividad en el navegador: avisa al servidor cuando hay actividad y cierra la pantalla al vencer el tiempo.
 import { api } from './api.js'
 
+// Mismo límite que el servidor (30 minutos).
 const LIMIT = 30 * 60_000 // igual que en el servidor, que es quien realmente cierra la sesión
 
 // Avisa al servidor cuando el usuario usa la pantalla y, tras 30 minutos quieta, comprueba si la sesión se cerró.
+// Empieza a vigilar la actividad del usuario; devuelve la función que la detiene.
 export function watchIdle() {
   let last = Date.now(), sent = 0
   const active = () => {

@@ -1,3 +1,4 @@
+# Instala este paquete de migracion en un servidor nuevo: descifra el paquete con la frase de contrasena, restaura la base, el codigo, los archivos y la llave.
 # Instala el Sistema TI en este servidor a partir de un paquete de migracion. Se ejecuta con instalar.bat como administrador.
 # Pide: la frase de contrasena del paquete, la carpeta de instalacion y la clave del usuario "postgres" (no se guarda).
 param([string]$Destino = 'C:\SistemaTI', [int]$PuertoPg = 5432, [string]$Administrador = 'postgres', [string]$Base = 'sistema_ti', [string]$Usuario = 'sistema_ti')

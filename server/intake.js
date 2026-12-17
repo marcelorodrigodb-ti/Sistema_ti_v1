@@ -4,13 +4,18 @@ import { q } from './db.js'
 import { fail } from './auth.js'
 import { writeXlsx, readXlsx, column } from './xlsx.js'
 
+// Estados con los que se puede cargar un equipo en la plantilla.
 const STATUS = [{ id: 'disponible', text: 'Disponible' }, { id: 'reparacion', text: 'En reparación' }]
+// Columnas de la plantilla de equipos: [campo, título, catálogo de opciones].
 const ASSET_COLUMNS = [['type_id', 'Tipo', 'types'], ['model_id', 'Modelo', 'models'], ['serial', 'Serie'], ['code', 'Código actual'],
   ['status', 'Estado', 'status'], ['area_id', 'Área propietaria', 'areas']]
+// Columnas de la plantilla de insumos.
 const ITEM_COLUMNS = [['id', 'Artículo', 'items'], ['qty', 'Cantidad']]
+// Normaliza texto (sin tildes, minúsculas, espacios simples) para comparar lo escrito con el catálogo.
 const norm = s => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toLowerCase()
 
 // Opciones que ya existen en el sistema; los nombres repetidos se distinguen con su número.
+// Opciones que ya existen en el sistema (tipos, modelos, áreas...) para las listas desplegables.
 async function catalog(company) {
   const list = async sql => {
     const rows = await q(sql, [company])
@@ -28,7 +33,9 @@ async function catalog(company) {
   }
 }
 
+// Rutas de la carga masiva de stock inicial.
 export function intakeRoutes(app, IT, wrap) {
+  // Genera la plantilla Excel con listas desplegables.
   app.get('/api/intake/template', IT, wrap(async (req, res) => {
     const data = await catalog(req.company)
     const sources = ['types', 'models', 'status', 'areas', 'items']

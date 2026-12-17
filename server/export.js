@@ -5,8 +5,10 @@ import { q } from './db.js'
 import { fail, allow } from './auth.js'
 import { audit } from './audit.js'
 
+// Nombres legibles de los estados de un equipo.
 const STATUS = { disponible: 'Disponible', asignado: 'Asignado', reparacion: 'En reparación', baja: 'De baja' }
 
+// Arma la tabla del inventario (encabezados + filas) con los filtros pedidos, lista para Excel o CSV.
 export async function assetSheet(company, filter = {}) {
   const byId = async sql => new Map((await q(sql, [company])).map(r => [r.id, r]))
   const types = await byId('select id, name, form from asset_types where company_id = $1')
@@ -51,6 +53,7 @@ export async function assetSheet(company, filter = {}) {
 }
 
 // CSV con punto y coma y BOM (así lo abre Excel en español). Una celda que empiece como fórmula se antecede con un apóstrofo.
+// Convierte la tabla a CSV (punto y coma y BOM, como lo abre Excel en español); neutraliza fórmulas.
 export function toCsv(table) {
   const cell = v => {
     let s = v?.date !== undefined ? v.date.split('-').reverse().join('-') : String(v ?? '')
@@ -60,10 +63,14 @@ export function toCsv(table) {
   return Buffer.from('\ufeff' + table.map(r => r.map(cell).join(';')).join('\r\n') + '\r\n', 'utf8')
 }
 
+// Escapa texto para XML y quita caracteres no válidos.
 const xml = s => String(s).replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+// Letra de columna de Excel (0 -> A, 26 -> AA).
 const column = i => (i >= 26 ? column(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + i % 26)
+// Fecha ISO a número de serie de Excel.
 const serialDay = s => (Date.parse(s.slice(0, 10) + 'T00:00:00Z') - Date.UTC(1899, 11, 30)) / 86_400_000
 
+// Construye el archivo .xlsx a mano (un ZIP de XML) sin librerías externas.
 export function toXlsx(table, title) {
   const width = table[0].map((_, i) => Math.min(50, Math.max(10, ...table.map(r => r[i]?.date !== undefined ? 12 : String(r[i] ?? '').length + 2))))
   const cell = (v, ref, head) => {
@@ -85,6 +92,7 @@ export function toXlsx(table, title) {
   return zip(files)
 }
 
+// Empaqueta archivos en un ZIP sin comprimir (suficiente para un .xlsx).
 function zip(files) {
   const parts = [], index = []
   let offset = 0
@@ -105,6 +113,7 @@ function zip(files) {
   return Buffer.concat([...parts, dir, end])
 }
 
+// Ruta de descarga del inventario (solo admin y TI).
 export function exportRoutes(app, wrap) {
   app.get('/api/export/assets', allow('admin', 'ti'), wrap(async (req, res) => {
     const format = req.query.format === 'csv' ? 'csv' : req.query.format === 'xlsx' ? 'xlsx' : null

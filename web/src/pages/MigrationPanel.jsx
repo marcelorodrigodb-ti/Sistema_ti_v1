@@ -5,10 +5,14 @@ import { api } from '../api.js'
 import { Modal, Field, Table, useData, run } from '../ui.jsx'
 import { confirmDialog, notify } from '../system.jsx'
 
+// Tamaño legible.
 const size = n => !n ? '—' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB'
+// Fecha y hora legible.
 const when = v => new Date(v).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' })
+// Estados de un paquete y su etiqueta.
 const STATE = { ok: ['Listo', 'tag disponible'], creando: ['Creando…', 'tag sign'], error: ['Falló', 'tag baja'] }
 
+// Crear, descargar y eliminar paquetes de migración (con frase de contraseña).
 export default function MigrationPanel() {
   const [data, load] = useData('/migration')
   const [open, setOpen] = useState(false)

@@ -1,3 +1,5 @@
+// Editor de topologías (mapa de red): nodos arrastrables con iconos, enlaces de distintos tipos con su estado en vivo,
+// zoom, cuadrícula imantada y guardado en la base como un JSON { nodes, links }.
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, SatelliteDish, Cloud, RadioTower, Globe, Router, BrickWallShield, Network, Wifi, Server, Monitor, Printer, MonitorCog, Cctv, HardDrive, Fingerprint, Fence, Receipt, ZoomIn, ZoomOut, Maximize, Maximize2, Minimize2, RefreshCw, TriangleAlert, CircleCheck, Trash2, X, Cable as CableIcon, Grid3x3, Square, Type } from 'lucide-react'
 import { api } from '../api.js'
@@ -5,6 +7,7 @@ import { confirmDialog } from '../system.jsx'
 import { Page, Select, useData, run } from '../ui.jsx'
 
 // Tipo de nodo: [nombre, icono, color].
+// Tipos de nodo: nombre, icono y color.
 export const KINDS = {
   internet: ['Internet', Globe, '#0ea5e9'], router: ['Router', Router, '#6366f1'], firewall: ['Firewall', BrickWallShield, '#f43f5e'],
   switch: ['Switch', Network, '#14b8a6'], ap: ['Access Point', Wifi, '#a855f7'], servidor: ['Servidor', Server, '#64748b'],
@@ -14,38 +17,49 @@ export const KINDS = {
   isp: ['ISP', RadioTower, '#0284c7'], nube: ['Nube', Cloud, '#64a3f5'], starlink: ['Starlink', SatelliteDish, '#475569']
 }
 // Tipo de conexión de un enlace: [nombre, color, grosor]. Va como cuarto dato del enlace.
+// Tipos de enlace (fibra, UTP, inalámbrico...) con su color y grosor.
 export const LINKS = {
   fibra10: ['FO 10 Gb', '#f97316', 6], fibra1: ['FO 1 Gb', '#eab308', 4.5], lan25: ['LAN 2,5 Gb', '#2563eb', 4], ethernet: ['LAN 1 Gb', '#38bdf8', 3.5], lan100: ['LAN 100 Mb', '#94a3b8', 2.5], wifi: ['PTP (radioenlace)', '#a855f7', 3.5], ping: ['Conexión ping', '#22c55e', 2.5]
 }
 // Paleta de abajo, como en Packet Tracer: equipos por categoría y los cables aparte.
+// Agrupación de los tipos de nodo en la paleta.
 const GROUPS = {
   red: ['Red', ['internet', 'isp', 'starlink', 'nube', 'router', 'firewall', 'switch', 'ap']],
   equipos: ['Equipos', ['servidor', 'vm', 'pc', 'nvr']],
   perifericos: ['Periféricos', ['impresora', 'tickets', 'camara', 'reloj', 'torniquete']]
 }
 // Paquetes que viajan por un cable en línea: [velocidad px/s, separación px]. Más ancho de banda, más rápidos y más densos.
+// Velocidad de la animación del flujo según el tipo de enlace.
 export const FLOW = { fibra10: [300, 60], lan25: [200, 80], fibra1: [130, 110], ethernet: [130, 110], lan100: [60, 170], wifi: [100, 120], ping: [90, 120] }
+// Topología vacía para empezar a dibujar.
 const NEW = () => ({ name: 'Mapa de red', data: { nodes: [], links: [] } })
 // El cable toma el color de su tipo de conexión; con ping correcto se ve verde y rojo cuando un extremo no responde.
+// Estilo de un enlace según su tipo, su estado (arriba o caído) y si está seleccionado.
 export const wire = (type, state, selected) => !LINKS[type] || selected ? undefined
   : { stroke: state === 'down' ? '#ef4444' : state === 'up' ? '#22c55e' : LINKS[type][1], strokeWidth: LINKS[type][2], opacity: 1, ...(type === 'wifi' && state !== 'down' && { strokeDasharray: '2 7', strokeLinecap: 'round' }), ...(type === 'ping' && state !== 'down' && { strokeDasharray: '7 6', strokeLinecap: 'round' }) }
 // Los equipos encajan en la cuadrícula del lienzo.
+// Tamaño de la cuadrícula; los nodos se pegan a ella.
 const GRID = 28, snap = v => Math.round(v / GRID) * GRID
 // Puntos de paso de un cable (coordenadas del mapa). Acepta el formato anterior: un único desvío [dx, dy] desde el medio.
+// Puntos intermedios de un enlace con codos.
 export const waypoints = (bend, p, q) => !bend?.length ? [] : typeof bend[0] === 'number' ? [[(p.x + q.x) / 2 + bend[0], (p.y + q.y) / 2 + bend[1]]] : bend
 // Curva suave que pasa por todos los puntos (Catmull-Rom convertida a Bézier).
+// Convierte una lista de puntos en el trazado SVG de la línea.
 export const through = pts => pts.reduce((d, pt, i) => {
   if (!i) return `M${pt[0]},${pt[1]}`
   const a = pts[i - 2] || pts[i - 1], b = pts[i - 1], c = pt, e = pts[i + 1] || pt
   return d + ` C${b[0] + (c[0] - a[0]) / 6},${b[1] + (c[1] - a[1]) / 6} ${c[0] - (e[0] - b[0]) / 6},${c[1] - (e[1] - b[1]) / 6} ${c[0]},${c[1]}`
 }, '')
+// Limita el zoom entre 0,3 y 2,5.
 const clamp = (z, lo = .3, hi = 2.5) => Math.min(hi, Math.max(lo, z))
 // Tipo probable según el nombre del host; se puede cambiar en el panel.
+// Adivina el tipo de nodo por su nombre (isp, starlink, firewall...).
 const guess = name => /^starlink/i.test(name) ? 'starlink' : /^(isp|entel|movistar|vtr|claro|wom|gtd|mundo)\b/i.test(name) ? 'isp' : /^(nube|cloud|aws|azure|gcp)/i.test(name) ? 'nube' : /^(vm|vps)\b|^vm[-_ ]?\d|virtual/i.test(name) ? 'vm' : /^(cam|camara|cctv)/i.test(name) ? 'camara' : /^nvr|^dvr/i.test(name) ? 'nvr'
   : /^(reloj|rc[-_ ])/i.test(name) ? 'reloj' : /^(torniquete|tq[-_ ])/i.test(name) ? 'torniquete' : /^(tk|ticket)/i.test(name) ? 'tickets'
   : /^(sw|switch)/i.test(name) ? 'switch' : /^(rt|router)/i.test(name) ? 'router' : /^(fw|firewall)/i.test(name) ? 'firewall'
   : /^(srv|server)/i.test(name) ? 'servidor' : /^ap\b/i.test(name) ? 'ap' : /^(imp|prn)/i.test(name) ? 'impresora' : 'pc'
 
+// Pantalla del editor: lista de mapas, lienzo, paleta, propiedades y guardado.
 export default function Diagrams({ arg }) {
   const [hosts] = useData('/hosts')
   const [doc, setDoc] = useState(NEW)

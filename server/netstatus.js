@@ -7,6 +7,7 @@ import { q } from './db.js'
 export const latest = new Map()
 
 // Solo direcciones IP válidas y sin intérprete de comandos de por medio.
+// Hace un ping a una IP (se valida antes la dirección, sin pasar por un intérprete de comandos).
 const ping = ip => new Promise(resolve => {
   const args = process.platform === 'win32' ? ['-n', '1', '-w', '1000', ip] : ['-c', '1', '-W', '1', ip]
   execFile('ping', args, { timeout: 4000, windowsHide: true }, (error, out) => {
@@ -18,6 +19,7 @@ const ping = ip => new Promise(resolve => {
   })
 })
 
+// Mide varios hosts a la vez y guarda el resultado en "latest".
 export async function measure(hosts) {
   const out = {}
   // De a 20, para no saturar el servidor.
@@ -30,11 +32,15 @@ export async function measure(hosts) {
 }
 
 // Cada cuántos minutos se mide un host; 0 = no se monitorea.
+// Cada cuántos minutos se mide un host (0 = no se monitorea).
 export const minutes = host => parseInt(host.ping_every ?? '1', 10) || 0
+// Hosts de una empresa que están en monitoreo.
 export const monitored = async company => (await q('select id, ip, ping_every from hosts where company_id = $1 and ip is not null order by id limit 300', [company]))
   .filter(h => minutes(h) && isIP(h.ip.trim()))
 
+// Ruta con el estado en vivo de los hosts para los mapas.
 export function statusRoutes(app, IT, wrap) {
+  // Estado de cada host (responde o no, latencia) leído de la última medición.
   app.get('/api/diagrams/status', IT, wrap(async (req, res) => {
     const hosts = {}
     let at = 0

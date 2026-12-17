@@ -3,6 +3,7 @@
 #   -Renovar  reemplaza un certificado existente
 param([string]$Nombres, [switch]$Renovar)
 . "$PSScriptRoot\comun.ps1"
+# Usa "npm run cert" (server\cert.js): crea una autoridad certificadora propia y el certificado del servidor con los nombres e IP del equipo.
 try {
     Set-Location $Raiz
     Paso 'Certificado HTTPS'

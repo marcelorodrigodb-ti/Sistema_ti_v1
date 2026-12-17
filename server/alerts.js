@@ -14,11 +14,15 @@ import { latest, monitored } from './netstatus.js'
 import { mailSender } from './mail.js'
 
 const env = process.env
+// Forma válida de un token de bot de Telegram (número:clave).
 const TOKEN_FORMAT = /^\d{3,}:[\w-]{20,}$/
+// Dirección de la API de Telegram (cambiable solo para pruebas).
 const API = (env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, '')
 const TZ = env.APP_TZ || 'America/Santiago'
+// Envíos que se conservan en el registro por empresa y máximo de líneas por mensaje.
 const LOG_KEEP = 100, MAX_LINES = 25 // LOG_KEEP: envíos que se conservan por empresa
 
+// ¿Hay un bot de Telegram configurado con un token de formato válido?
 export const alertsConfigured = () => TOKEN_FORMAT.test(account().token)
 
 // Usados por la verificación en dos pasos (twofactor.js).
@@ -27,6 +31,7 @@ export const sendHtml = (chat, html) => tg('sendMessage', { chat_id: chat, text:
 export const botUpdates = () => tg('getUpdates', { limit: 100, timeout: 0 })
 export const botName = async () => (await tg('getMe')).username
 
+// Llama a un método de la API de Telegram; lanza un error legible si falla.
 async function tg(method, body = {}, token = account().token) {
   if (!TOKEN_FORMAT.test(token)) throw fail(400, 'Falta configurar el token del bot de Telegram')
   let res
@@ -40,15 +45,21 @@ async function tg(method, body = {}, token = account().token) {
   return data.result
 }
 
+// Escapa texto para el modo HTML de Telegram.
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+// Fecha y hora en la zona horaria del sistema.
 const clock = d => new Date(d).toLocaleString('es-CL', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' })
+// Duración legible ("12 min", "2 h 5 min") entre dos instantes.
 const span = ms => {
   const m = Math.max(1, Math.round(ms / 60_000))
   return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d ${Math.floor(m % 1440 / 60)} h`
 }
 
+// Convierte el HTML del aviso en texto plano para el correo.
 const plain = html => html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+// Separa una lista de correos escrita con comas, puntos y coma o espacios.
 const emailList = v => String(v || '').split(/[,;\s]+/).filter(Boolean)
+// ¿Hay una cuenta de correo configurada para enviar avisos?
 const mailReady = async company => !!await mailSender(company)
 
 // Envía por cada canal configurado; cuenta como enviada si al menos uno lo logró.
@@ -72,8 +83,10 @@ async function deliver(company, cfg, kind, html, detail, subject) {
 }
 
 // Estado por host: fallas seguidas, desde cuándo está caído y cuándo se avisó por última vez.
+// Memoria por host: fallas seguidas, desde cuándo está caído y cuándo se avisó por última vez.
 const state = new Map()
 
+// Recibe el resultado de una vuelta de monitoreo y decide qué avisar: caídos, siguen caídos y recuperados.
 export async function evaluate(company, hosts, result) {
   if (!alertsConfigured() && !await mailReady(company)) return
   const [cfg] = await q(`select a.chat_id, a.emails, a.after_fails, a.repeat_minutes, a.notify_up, c.name from alert_settings a
@@ -116,6 +129,7 @@ export async function evaluate(company, hosts, result) {
 
 // Reporte periódico («latido»): confirma por Telegram que el monitoreo sigue vivo y cómo está la red.
 // Si un día deja de llegar, es la señal de que el servidor o el monitoreo se detuvo.
+// Reporte periódico que confirma que el monitoreo sigue vivo.
 export async function beat(company) {
   if (!alertsConfigured()) return
   const [cfg] = await q(`select a.chat_id, a.heartbeat_minutes, c.name from alert_settings a join companies c on c.id = a.company_id
@@ -163,6 +177,7 @@ export async function reportSchedule(company, event) {
 }
 
 // Respaldos y otros avisos del sistema van a todas las empresas con alertas activas que tengan ese aviso encendido.
+// Regla por defecto de un aviso: Telegram siempre; correo salvo que el evento diga lo contrario.
 const ruleDefault = event => ({ telegram: true, email: EVENTS[event]?.email !== false })
 
 // Con «company» va solo a esa empresa. Devuelve true si salió por algún canal.
@@ -182,13 +197,17 @@ export async function announce(event, html, subject, detail, company = null) {
 
 // Cada intento fallido se avisa al instante. Solo si hay una avalancha (más de MAX_PER_MIN en un minuto)
 // el resto se junta en un resumen, porque Telegram corta a los bots que envían demasiado seguido.
+// Tope de avisos de ingreso fallido por minuto antes de agruparlos.
 const MAX_PER_MIN = 15
+// Ventana de conteo del último minuto para los ingresos fallidos.
 let win = null
+// Envía el resumen de los ingresos fallidos que se agruparon.
 function flushWindow(w) {
   if (!w.extra) return
   announce('login_failed', `🚨 <b>Posible ataque</b>: ${w.extra} intentos fallidos más en el último minuto\nDesde: ${[...w.ips].slice(0, 10).map(esc).join(', ')}${w.ips.size > 10 ? ` y ${w.ips.size - 10} más` : ''}`,
     '🚨 Posible ataque: avalancha de intentos fallidos', `${w.extra} intentos agrupados`).catch(() => {})
 }
+// Avisa un intento de ingreso fallido o un equipo bloqueado.
 export async function loginFailed({ ip, known, username, blocked }) {
   const now = Date.now()
   if (!win || now - win.start >= 60_000) win = { start: now, sent: 0, extra: 0, ips: new Set(), timer: null }
@@ -211,10 +230,13 @@ export const announceAuditPurge = (username, what, n, scope) => announce('audit_
 
 // Cambios en la configuración de alertas. Se avisa al destino ANTERIOR y al nuevo, y con la regla anterior o la nueva:
 // así, apagar las alertas, cambiar el chat o desactivar este mismo aviso no sirve para hacerlo en silencio.
+// Texto "Telegram y Correo" según los canales activos.
 const channels = r => [r.telegram && 'Telegram', r.email && 'Correo'].filter(Boolean).join(' y ') || 'ninguno'
+// Regla de un evento para una empresa (si no hay una propia, la por defecto).
 const ruleOf = async (company, event) =>
   (await q('select telegram, email from alert_rules where company_id = $1 and event = $2', [company, event]))[0] || ruleDefault(event)
 
+// Avisa los cambios de la configuración de alertas, al destino anterior y al nuevo.
 async function announceConfig(company, user, configs, rules, changes) {
   if (!alertsConfigured() && !await mailReady(company)) return
   const chats = rules.some(r => r.telegram) ? [...new Set(configs.map(c => c.chat_id).filter(Boolean))] : []
@@ -228,10 +250,12 @@ async function announceConfig(company, user, configs, rules, changes) {
   for (let i = 0; i < Math.max(chats.length, 1); i++)
     await deliver(company, { chat_id: chats[i], emails: i ? '' : emails }, 'alert_config', html, detail, subject)
 }
+// Igual que announceConfig, pero un error al avisar nunca rompe el guardado.
 const notifyConfig = (...args) => announceConfig(...args).catch(e => console.error('No se pudo avisar el cambio de alertas:', e.message))
 
 // Cambio de una cuenta de envío (bot o correo): se avisa a todas las empresas ANTES de reemplazarla, así no
 // se puede desviar en silencio; si no había ningún canal, se avisa después con el nuevo.
+// Avisa el cambio de una cuenta de envío ANTES de aplicarlo, para que no se pueda desviar en silencio.
 export async function announceChange(user, changes, apply) {
   const targets = await q('select company_id, chat_id, emails, enabled from alert_settings where chat_id is not null or emails is not null')
   const tell = async () => {
@@ -249,7 +273,9 @@ export const announceSessionsClosed = (username, n) => announce('sessions_closed
 export const announceRestart = username => announce('restart',
   `🔄 <b>Reinicio del servicio</b> · ${clock(Date.now())}\nSolicitado por ${esc(username)}.`, '🔄 Reinicio del servicio', 'Reinicio pedido por ' + username)
 
+// Tamaño en MB con un decimal.
 const mb = n => n ? (n / 1048576).toFixed(1) + ' MB' : '—'
+// Avisa el resultado de un respaldo (y si no se pudo enviar al servidor externo).
 export async function announceBackup(b) {
   const when = clock(b.created_at || Date.now())
   const unsent = b.remote_status === 'error' ? `Servidor externo: ${b.remote_error || 'no se pudo enviar'}` : ''
@@ -267,12 +293,14 @@ export async function announceBackup(b) {
 export const purgeAlertLog = () => q(`delete from alert_log where id in (
   select id from (select id, row_number() over (partition by company_id order by id desc) as n from alert_log) t where n > $1)`, [LOG_KEEP])
 
+// Rutas de Redes → Alertas. Ver: admin y TI; cambiar configuración y cuentas: solo admin.
 export function alertRoutes(app, wrap) {
   const IT = allow('admin', 'ti'), ADMIN = allow('admin')
   const view = async company => {
     const [s] = await q('select enabled, chat_id, emails, heartbeat_minutes, after_fails, repeat_minutes, notify_up from alert_settings where company_id = $1', [company])
     return s || { enabled: false, chat_id: '', emails: '', heartbeat_minutes: 0, after_fails: 2, repeat_minutes: 0, notify_up: true }
   }
+  // Configuración de alertas de la empresa activa.
   app.get('/api/alert-settings', IT, wrap(async (req, res) => {
     let bot = null, error = null
     if (alertsConfigured()) await tg('getMe').then(b => { bot = b.username }).catch(e => { error = e.message })
@@ -285,6 +313,7 @@ export function alertRoutes(app, wrap) {
     const mailer = await mailSender(req.company)
     res.json({ ...v, rules, emails: v.emails || '', configured: alertsConfigured(), bot, error, email_configured: !!mailer, email_from: mailer?.email || null, accounts })
   }))
+  // Guarda chat, correos, tiempos y avisos de la empresa; avisa el cambio.
   app.put('/api/alert-settings', ADMIN, wrap(async (req, res) => {
     const b = req.body || {}
     const chat = String(b.chat_id ?? '').trim()
@@ -312,6 +341,7 @@ export function alertRoutes(app, wrap) {
     }
     res.json({ ok: true })
   }))
+  // Enciende o apaga cada tipo de aviso por canal.
   app.put('/api/alert-settings/rules', ADMIN, wrap(async (req, res) => {
     const { event, telegram, email } = req.body || {}
     if (!EVENTS[event]) throw fail(400, 'Aviso desconocido')
@@ -326,6 +356,7 @@ export function alertRoutes(app, wrap) {
     }
     res.json({ ok: true })
   }))
+  // Día y hora de los reportes periódicos.
   app.put('/api/alert-settings/schedule', ADMIN, wrap(async (req, res) => {
     const { event, time } = req.body || {}, weekday = Number(req.body?.weekday)
     if (!EVENTS[event]?.report) throw fail(400, 'Reporte desconocido')
@@ -388,6 +419,7 @@ export function alertRoutes(app, wrap) {
     }
     res.json([...seen.values()])
   }))
+  // Envía un mensaje de prueba por los canales configurados.
   app.post('/api/alert-settings/test', ADMIN, wrap(async (req, res) => {
     const cfg = await view(req.company)
     if (!cfg.chat_id && !cfg.emails) throw fail(400, 'Primero guarda un chat o un correo de destino')
@@ -399,6 +431,7 @@ export function alertRoutes(app, wrap) {
     }
     res.json({ ok: true })
   }))
+  // Últimos envíos (qué, por qué canal y si salió).
   app.get('/api/alert-settings/log', IT, wrap(async (req, res) =>
     res.json(await q('select id, at, kind, channel, detail, ok, error from alert_log where company_id = $1 order by id desc limit $2', [req.company, LOG_KEEP]))))
 }

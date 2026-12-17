@@ -4,8 +4,10 @@ import { api } from '../api.js'
 import { Modal, Field, Select, run } from '../ui.jsx'
 import { notify, confirmDialog } from '../system.jsx'
 
+// Configuración vacía de partida.
 const EMPTY = { enabled: true, dest: 'both', protocol: 'sftp', host: '', port: '', dir: '', username: '', password: '', trust_tls: false }
 
+// Ventana de configuración del servidor externo para respaldos (probar, guardar, quitar).
 export default function OffsitePanel({ onClose, onSaved }) {
   const [info, setInfo] = useState(null)
   const [f, setF] = useState(EMPTY)

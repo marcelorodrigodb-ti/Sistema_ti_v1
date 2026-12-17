@@ -5,6 +5,7 @@ import { notify } from '../system.jsx'
 import { ACTA_KINDS, parseActaText, ActaBody } from '../actaText.jsx'
 
 // Textos legales de las actas de la empresa activa.
+// Edición de los textos del acta de entrega, devolución y renovación de cada empresa (vienen vacíos).
 export default function ActaTexts({ companies, reload }) {
   const company = companies.find(c => c.id === Number(store.company)) || companies[0]
   const initial = () => Object.fromEntries(ACTA_KINDS.map(k => [k.field, company[k.field] || k.text]))

@@ -7,6 +7,7 @@ import MailPanel from './MailPanel.jsx'
 import MailManual from './MailManual.jsx'
 
 // Bot de Telegram y buzón de correo (el mismo para avisos y tickets). Los secretos se escriben pero nunca se muestran.
+// Cuentas de envío de avisos (bot de Telegram y correo); piden la clave del administrador.
 function Accounts({ cfg, onSaved }) {
   const a = cfg.accounts
   const blank = { telegram_token: '', password: '' }
@@ -50,15 +51,20 @@ function Accounts({ cfg, onSaved }) {
   </div>
 }
 
+// Filas por página del registro de envíos.
 const PER_PAGE = 25
+// Días de la semana para los reportes.
 const DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
+// Horas disponibles (cada 15 minutos).
 const TIMES = Array.from({ length: 96 }, (_, i) => String(Math.floor(i / 4)).padStart(2, '0') + ':' + String(i % 4 * 15).padStart(2, '0'))
 
 // Alertas de red por Telegram: a qué chat se avisa y cuándo.
+// Redes → Alertas: elige entre configuración y manual.
 export default function Alerts(props) {
   return props.arg === 'manual' && props.user.role === 'admin' ? <MailManual /> : <Settings {...props} />
 }
 
+// Configuración de alertas: chat, correos, tiempos, qué avisar por cada canal, horario de reportes, prueba y registro.
 function Settings({ user }) {
   const admin = user.role === 'admin'
   const [cfg, setCfg] = useState(null)

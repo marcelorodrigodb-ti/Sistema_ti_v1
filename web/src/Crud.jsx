@@ -1,3 +1,5 @@
+// Pantalla genérica de mantenedores: a partir de la definición de un módulo (server/entities.js) dibuja el listado,
+// la búsqueda, el formulario de alta y edición, el árbol (áreas, ubicaciones, categorías) y las acciones según permisos.
 import React, { useEffect, useRef, useState } from 'react'
 import { Plus, Pencil, Trash2, Search, History, List, Network, CornerDownRight } from 'lucide-react'
 import { api } from './api.js'
@@ -5,8 +7,10 @@ import { Page, Table, Modal, Field, Select, DateInput, useData, run, fmtDate } f
 import { confirmDialog } from './system.jsx'
 
 // Colores que se pueden elegir (sin el selector nativo del navegador). Vacío = color automático.
+// Paleta para los campos de color (VLAN).
 const COLORS = [['#ef4444', 'Rojo'], ['#f97316', 'Naranjo'], ['#f59e0b', 'Ámbar'], ['#facc15', 'Amarillo'], ['#84cc16', 'Lima'], ['#22c55e', 'Verde'], ['#14b8a6', 'Turquesa'], ['#06b6d4', 'Celeste'],
   ['#3b82f6', 'Azul'], ['#1d4ed8', 'Azul oscuro'], ['#6366f1', 'Índigo'], ['#a855f7', 'Morado'], ['#ec4899', 'Rosado'], ['#92400e', 'Café'], ['#64748b', 'Gris'], ['#f8fafc', 'Blanco']]
+// Selector de color con muestras.
 function Swatches({ value, disabled, onChange }) {
   return <div className="swatches">
     <button type="button" className={'swatch-auto' + (!value ? ' on' : '')} disabled={disabled} aria-pressed={!value} onClick={() => onChange('')}>Automático</button>
@@ -15,6 +19,7 @@ function Swatches({ value, disabled, onChange }) {
 }
 
 // Campos del activo según el formulario de su tipo de equipo (Mantenedores > Formularios).
+// Características de un equipo: muestra un campo por cada lista o dato que pide su tipo.
 export function Attrs({ typeId, value, disabled, onChange, help }) {
   const [types] = useData('/asset_types')
   const [lists] = useData('/lists')
@@ -38,6 +43,7 @@ export function Attrs({ typeId, value, disabled, onChange, help }) {
 }
 
 // inline: el formulario aparece sobre la lista. chart: vista alternativa en organigrama.
+// Componente principal. Props: name (módulo), def (campos), user, y opciones para incrustarlo en otras pantallas.
 export default function Crud({ name, def, user, inline, embedded, newLabel = 'Nuevo', chart, columns: custom, filter, filters, preset, onChange }) {
   const [rows, load] = useData('/' + name)
   const [refs, setRefs] = useState({})

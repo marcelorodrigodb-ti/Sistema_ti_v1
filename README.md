@@ -3,6 +3,8 @@
 Gestión para el área de TI: inventario de equipos, tickets, documentos, redes y respaldos.
 Node.js + React + PostgreSQL. Pensado para personal de TI sobre **Windows Server**.
 
+> **¿Primera vez?** Lea la [instalación mínima](INSTALACION.md). Para entender el sistema: [flujos de trabajo](docs/FLUJOS_DE_TRABAJO.md) y [flujos de código](docs/FLUJOS_DE_CODIGO.md).
+
 ## 1. Requisitos
 
 | Programa | Versión | Descarga |
@@ -73,6 +75,7 @@ y deja el motivo en pantalla. Lea `CHANGELOG.md` antes de actualizar.
 ## 6. Acceso desde otros equipos y VLAN
 
 Entre con `https://IP-del-servidor:3501`. Use IP fija en el servidor.
+El mismo puerto 3501 acepta también `http://IP-del-servidor:3501`, pero HTTP no cifra las claves en la red y la cámara del navegador solo funciona con HTTPS: use HTTPS siempre que pueda. Para dejar solo HTTPS agregue `HTTP_PLAIN=0` en `.env` y reinicie.
 El firewall queda abierto para `10.0.0.0/8`, `172.16.0.0/12` y `192.168.0.0/16`. Para otro rango:
 
 ```powershell

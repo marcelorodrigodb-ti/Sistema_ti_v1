@@ -1,3 +1,4 @@
+// Comando "npm run cert": crea los certificados HTTPS desde la línea de comandos (la lógica está en certs.js).
 // Crea o renueva los certificados: npm run cert  (crea todo de cero, con CA nueva)
 //                                  npm run cert -- --renew  (renueva solo el del servidor, si la CA lo permite)
 import { renew, status, hostNames } from './certs.js'

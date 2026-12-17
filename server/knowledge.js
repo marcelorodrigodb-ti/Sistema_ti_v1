@@ -6,12 +6,17 @@ import { fail, allow } from './auth.js'
 import { audit } from './audit.js'
 import { categoryPath, categoryIds, categoryActive } from './entities.js'
 
+// Quién puede ver un artículo: solo su autor, su área o todos.
 const VISIBILITY = { yo: 'Solo yo', area: 'Área', publica: 'Pública' }
+// Estados de un artículo.
 const STATUSES = { borrador: 'Borrador', publicado: 'Publicado', archivado: 'Archivado' }
+// Nombre del módulo en la auditoría.
 const MODULE = 'Base de conocimiento'
+// Versiones anteriores que se conservan por artículo.
 const KEEP_VERSIONS = 30
 
 // Qué puede ver y publicar quien consulta.
+// Qué puede ver y publicar quien consulta (rol, área, si es admin o TI).
 async function reader(req) {
   const [person] = req.user.person_id
     ? await q('select area_id from people where id = $1 and company_id = $2', [req.user.person_id, req.company]) : []
@@ -22,14 +27,20 @@ async function reader(req) {
   return { id: req.user.id, admin, staff: admin || req.user.role === 'ti', area: person?.area_id ?? mine[0] ?? null, mine }
 }
 
+// Fecha de hoy (AAAA-MM-DD).
 const today = () => new Date().toISOString().slice(0, 10)
 // ¿Está al aire? Publicado y dentro de su vigencia.
+// ¿Está al aire? Publicado y dentro de su vigencia.
 const live = a => a.status === 'publicado' && (!a.valid_from || String(a.valid_from) <= today()) && (!a.valid_until || String(a.valid_until) >= today())
+// ¿Pertenece el lector a la audiencia del artículo (pública, su área)?
 const byAudience = (me, a) => a.visibility === 'publica' || (a.visibility === 'area' && (me.admin || me.mine.includes(a.area_id)))
 // Borradores, archivados y vencidos los ve solo su autor (y el administrador, salvo lo privado).
+// ¿Puede el lector ver este artículo?
 const sees = (me, a) => a.owner_id === me.id || (live(a) ? byAudience(me, a) : me.admin && a.visibility !== 'yo')
+// ¿Puede el lector modificar o borrar este artículo?
 const edits = (me, a) => a.owner_id === me.id || (me.admin && a.visibility !== 'yo') || (me.staff && a.visibility === 'publica')
 
+// Busca un artículo y comprueba que el lector pueda verlo (o editarlo con write).
 async function find(req, me, { write = true } = {}) {
   const [a] = await q('select * from articles where id = $1 and company_id = $2', [Number(req.params.id) || 0, req.company])
   // Lo que no se puede ver responde igual que lo que no existe.
@@ -38,12 +49,14 @@ async function find(req, me, { write = true } = {}) {
   return a
 }
 
+// Valida una fecha de vigencia.
 const date = (v, label) => {
   if (v == null || v === '') return null
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v)) || Number.isNaN(Date.parse(v))) throw fail(400, `${label}: fecha inválida`)
   return String(v)
 }
 
+// Valida los datos del artículo y arma lo que se guarda.
 async function clean(req, me, before) {
   const b = req.body
   const text = (value, max, label) => {
@@ -80,6 +93,7 @@ async function clean(req, me, before) {
 }
 
 // De lo privado se registra que hubo un cambio, nunca su título ni su contenido.
+// Deja el movimiento en la auditoría (de lo privado solo que hubo un cambio).
 async function log(req, action, before, after) {
   const a = after || before
   if (a.visibility === 'yo') return audit(req, action, MODULE, 'Artículo privado')
@@ -94,25 +108,30 @@ async function log(req, action, before, after) {
 }
 
 // Guarda el estado anterior (título, resumen y contenido) antes de cambiarlo; se conservan las últimas versiones.
+// Guarda la versión anterior del artículo antes de cambiarlo.
 async function snapshot(article, who) {
   const [{ n }] = await q('select coalesce(max(version), 0) + 1 as n from article_versions where article_id = $1', [article.id])
   await q('insert into article_versions(article_id, version, title, summary, body, changed_by) values ($1,$2,$3,$4,$5,$6)', [article.id, n, article.title, article.summary, article.body, who])
   await q('delete from article_versions where article_id = $1 and version <= $2', [article.id, n - KEEP_VERSIONS])
 }
 
+// Consulta base para listar artículos con su categoría, autor y valoraciones.
 const LIST = `select a.id, a.company_id, a.owner_id, a.title, a.summary, a.tags, a.body, a.visibility, a.area_id, a.status, a.featured, a.valid_from, a.valid_until,
     a.views, a.helpful, a.not_helpful, a.category_id, a.updated_at, ar.name as area, u.username as author,
     ${categoryPath('c', 'kb_categories')} as category, ${categoryIds('c', 'kb_categories')} as category_ids,
     (select count(*)::int from ticket_articles t where t.article_id = a.id) as tickets
   from articles a left join areas ar on ar.id = a.area_id left join users u on u.id = a.owner_id left join kb_categories c on c.id = a.category_id`
 
+// Da forma a cada fila para el navegador (sin datos internos) y calcula lo que puede hacer el lector.
 const shape = (me, rows, votes = new Map()) => rows.map(({ owner_id, company_id, ...a }) => ({
   ...a, valid_from: a.valid_from || null, valid_until: a.valid_until || null, live: live(a), my_vote: votes.get(a.id) ?? null,
   can_edit: edits(me, { ...a, owner_id }), own: owner_id === me.id
 }))
 
+// Rutas de la base de conocimiento y de los artículos usados desde la mesa de ayuda.
 export function knowledgeRoutes(app, wrap) {
   const IT = allow('admin', 'ti')
+  // Lista los artículos que el lector puede ver, con filtros.
   app.get('/api/articles', wrap(async (req, res) => {
     const me = await reader(req)
     const rows = await q(`${LIST} where a.company_id = $1 order by lower(a.title)`, [req.company])
@@ -126,6 +145,7 @@ export function knowledgeRoutes(app, wrap) {
       area: me.area, publish: me.staff
     })
   }))
+  // Crea un artículo.
   app.post('/api/articles', wrap(async (req, res) => {
     const a = await clean(req, await reader(req))
     const [row] = await q(`insert into articles(company_id, owner_id, title, summary, category_id, tags, body, visibility, area_id, status, featured, valid_from, valid_until)
@@ -134,6 +154,7 @@ export function knowledgeRoutes(app, wrap) {
     await log(req, 'Creó', null, row)
     res.json({ id: row.id })
   }))
+  // Modifica un artículo (guardando antes su versión anterior).
   app.put('/api/articles/:id', wrap(async (req, res) => {
     const me = await reader(req)
     const before = await find(req, me)
@@ -145,6 +166,7 @@ export function knowledgeRoutes(app, wrap) {
     await log(req, 'Modificó', before, row)
     res.json({ id: row.id })
   }))
+  // Elimina un artículo.
   app.delete('/api/articles/:id', wrap(async (req, res) => {
     const a = await find(req, await reader(req))
     await q('delete from articles where id = $1', [a.id])
@@ -154,6 +176,7 @@ export function knowledgeRoutes(app, wrap) {
 
   // Lectura: cuenta una vez por persona cada hora (abrir y cerrar no infla el contador) y no cuenta al autor.
   const seen = new Map()
+  // Suma una lectura al contador.
   app.post('/api/articles/:id/view', wrap(async (req, res) => {
     const me = await reader(req), a = await find(req, me, { write: false })
     const key = `${me.id}:${a.id}`, now = Date.now()
@@ -166,6 +189,7 @@ export function knowledgeRoutes(app, wrap) {
   }))
 
   // «¿Te sirvió?»: un voto por persona, se puede cambiar. El autor no vota su propio artículo.
+  // Registra el voto «¿te sirvió?» de quien lo lee.
   app.post('/api/articles/:id/vote', wrap(async (req, res) => {
     const me = await reader(req), a = await find(req, me, { write: false })
     if (a.owner_id === me.id) throw fail(400, 'No puede valorar su propio artículo')
@@ -179,10 +203,12 @@ export function knowledgeRoutes(app, wrap) {
   }))
 
   // Historial: quién y cuándo cambió el contenido; se puede volver a una versión anterior.
+  // Historial de versiones del artículo.
   app.get('/api/articles/:id/versions', wrap(async (req, res) => {
     const a = await find(req, await reader(req))
     res.json(await q('select id, version, title, summary, body, changed_by, at from article_versions where article_id = $1 order by version desc', [a.id]))
   }))
+  // Vuelve el artículo a una versión anterior.
   app.post('/api/articles/:id/restore/:version', wrap(async (req, res) => {
     const me = await reader(req), a = await find(req, me)
     const [v] = await q('select * from article_versions where id = $1 and article_id = $2', [Number(req.params.version) || 0, a.id])
@@ -194,6 +220,7 @@ export function knowledgeRoutes(app, wrap) {
   }))
 
   // Tickets ↔ conocimiento (solo personal de TI con acceso a Tickets).
+  // Artículos publicados que TI puede sugerir al responder un ticket.
   app.get('/api/helpdesk-articles', wrap(async (req, res) => {
     const me = await reader(req)
     if (!me.staff) throw fail(403, 'Sin permiso')
@@ -203,6 +230,7 @@ export function knowledgeRoutes(app, wrap) {
       .sort((x, y) => Number(y.featured) - Number(x.featured) || y.helpful - x.helpful || x.title.localeCompare(y.title, 'es')).slice(0, 30)
     res.json(rows.map(a => ({ id: a.id, title: a.title, summary: a.summary, category: a.category, body: a.body, helpful: a.helpful })))
   }))
+  // Anota que un artículo se usó en un ticket.
   app.post('/api/helpdesk-articles/:id/use', IT, wrap(async (req, res) => {
     const me = await reader(req), a = await find(req, me, { write: false })
     const [t] = await q('select id from tickets where id = $1 and company_id = $2', [Number(req.body?.ticket_id) || 0, req.company])
@@ -211,6 +239,7 @@ export function knowledgeRoutes(app, wrap) {
     res.json({ ok: true })
   }))
   // «Crear artículo desde este ticket»: queda en borrador, para que TI lo revise antes de publicarlo.
+  // Crea un artículo a partir de la solución de un ticket.
   app.post('/api/helpdesk-articles/from-ticket', IT, wrap(async (req, res) => {
     const [t] = await q('select id, number, title, description, solution, category_id from tickets where id = $1 and company_id = $2', [Number(req.body?.ticket_id) || 0, req.company])
     if (!t) throw fail(404, 'No existe el ticket')

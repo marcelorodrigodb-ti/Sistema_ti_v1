@@ -10,9 +10,12 @@ import path from 'node:path'
 import { q } from './db.js'
 import { setSmtpAccount } from './smtp.js'
 
+// Variables de entorno (.env) ya cargadas por Node.
 const env = process.env
+// Archivo con la llave de cifrado; vive fuera de la base y de los respaldos.
 const KEY_FILE = path.resolve(env.DB_DRIVER === 'pglite' ? 'storage/demo-secret.key' : 'storage/secret.key')
 
+// Lee la llave (32 bytes); con create=true la genera si todavía no existe.
 function key(create) {
   if (!fs.existsSync(KEY_FILE)) {
     if (!create) throw new Error('Falta el archivo de la llave de cifrado (storage/secret.key)')
@@ -21,19 +24,24 @@ function key(create) {
   }
   return fs.readFileSync(KEY_FILE)
 }
+// Cifra un texto con AES-256-GCM. Devuelve iv + etiqueta + datos en base64.
 export const seal = text => {
   const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', key(true), iv)
   const data = Buffer.concat([c.update(text, 'utf8'), c.final()])
   return Buffer.concat([iv, c.getAuthTag(), data]).toString('base64')
 }
+// Descifra lo que produjo seal().
 export const unseal = sealed => open(sealed)
+// Descifrado interno (separa iv, etiqueta y datos).
 const open = sealed => {
   const b = Buffer.from(sealed, 'base64'), d = crypto.createDecipheriv('aes-256-gcm', key(false), b.subarray(0, 12))
   d.setAuthTag(b.subarray(12, 28))
   return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8')
 }
 
+// Cuentas vigentes en memoria: token de Telegram y datos de SMTP ya descifrados.
 let current = { token: String(env.TELEGRAM_BOT_TOKEN || '').trim(), tokenFrom: env.TELEGRAM_BOT_TOKEN ? 'env' : null, smtpUser: env.SMTP_USER || '', smtpFrom: env.SMTP_USER && env.SMTP_PASSWORD ? 'env' : null, error: null }
+// Devuelve las cuentas vigentes (lo usa alerts.js al enviar avisos).
 export const account = () => current
 
 // Copia a la tabla lo que haya en .env y todavía no se haya copiado ni cambiado en pantalla.
@@ -49,6 +57,7 @@ export async function importEnvAccounts() {
   return Object.keys(update)
 }
 
+// Recarga las cuentas desde la tabla notify_accounts; lo que falte se toma de .env.
 export async function loadAccounts() {
   const [row] = await q('select telegram_token, smtp_user, smtp_password from notify_accounts where id = 1')
   const next = { token: String(env.TELEGRAM_BOT_TOKEN || '').trim(), tokenFrom: env.TELEGRAM_BOT_TOKEN ? 'env' : null, smtpUser: env.SMTP_USER || '', smtpFrom: env.SMTP_USER && env.SMTP_PASSWORD ? 'env' : null, error: null }

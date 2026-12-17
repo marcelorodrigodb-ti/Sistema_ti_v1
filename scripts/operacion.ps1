@@ -10,6 +10,7 @@ function Exigir-Tarea {
 try {
     Set-Location $Raiz
     $puerto = Puerto-Sistema
+    # iniciar/detener: manejan la tarea programada. estado: version, tarea, puerto y ultimas lineas del registro. respaldar: base + archivos subidos. desinstalar: quita tarea y regla de firewall (los datos no se tocan).
     switch ($Accion) {
         'iniciar' { Exigir-Administrador; Exigir-Tarea; Start-ScheduledTask $Tarea; Bien "Iniciado: https://localhost:$puerto" }
         'detener' { Exigir-Administrador; Exigir-Tarea; Stop-ScheduledTask $Tarea; Bien 'Detenido' }

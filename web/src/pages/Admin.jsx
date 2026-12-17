@@ -1,3 +1,4 @@
+// Pantallas de administración: empresas (logo e icono), usuarios, reinicio del servicio y archivos subidos.
 import React, { useEffect, useState } from 'react'
 import { RotateCw, Trash2, KeyRound, Copy } from 'lucide-react'
 import { generatePassword } from './password.js'
@@ -5,10 +6,13 @@ import { api } from '../api.js'
 import { Page, Table, Modal, Field, Select, DateInput, useData, run, fmtDate } from '../ui.jsx'
 import { notify, confirmDialog } from '../system.jsx'
 
+// Nombre de empresa convertido en texto seguro para nombres de archivo.
 const slug = t => (t || 'empresa').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+// Extensión de archivo a partir del tipo de imagen.
 const ext = url => ({ 'svg+xml': 'svg', jpeg: 'jpg', 'x-icon': 'ico', 'vnd.microsoft.icon': 'ico' })[/^data:image\/([^;]+)/.exec(url)?.[1]] || /^data:image\/([^;]+)/.exec(url)?.[1] || 'png'
 
 // Reinicia el sistema y espera a que vuelva a responder. Las sesiones abiertas se conservan.
+// Botón y confirmación (con clave) para reiniciar el servicio desde la pantalla; espera a que vuelva.
 function Restart() {
   const [open, setOpen] = useState(false)
   const [password, setPassword] = useState('')
@@ -42,6 +46,7 @@ function Restart() {
   </>
 }
 
+// Lista y formulario de empresas: nombre, datos y logo e icono del navegador.
 export function Companies({ companies, reload }) {
   const [form, setForm] = useState(null)
   const set = (k, v) => setForm(s => ({ ...s, [k]: v }))
@@ -87,9 +92,11 @@ export function Companies({ companies, reload }) {
 }
 
 // Código de país del teléfono; Chile viene elegido.
+// Códigos de país para los teléfonos.
 export const CODES = [['+56', 'Chile'], ['+54', 'Argentina'], ['+51', 'Perú'], ['+591', 'Bolivia'], ['+57', 'Colombia'], ['+593', 'Ecuador'], ['+598', 'Uruguay'], ['+595', 'Paraguay'],
   ['+58', 'Venezuela'], ['+55', 'Brasil'], ['+52', 'México'], ['+507', 'Panamá'], ['+506', 'Costa Rica'], ['+1', 'EE. UU. / Canadá'], ['+34', 'España']].map(([id, name]) => ({ id, text: `${name} ${id}` }))
 
+// Gestión de usuarios: alta con clave temporal, rol o perfil, vigencia, persona vinculada, segundo factor y eliminación.
 export function Users() {
   const [users, load] = useData('/users')
   const [people] = useData('/people/options')
@@ -163,6 +170,7 @@ export function Users() {
   </Page>
 }
 
+// Archivos subidos (documentos de TI): subir, descargar y eliminar.
 export function Files() {
   const [files, load] = useData('/files')
   const [busy, setBusy] = useState(false)

@@ -1,6 +1,8 @@
+// Textos del acta: el administrador los escribe con un formato sencillo ("# Título" y **negrita**) y aquí se convierten en líneas para la pantalla y el PDF.
 import React from 'react'
 
 // Texto legal de cada tipo de acta. Parte vacío: cada empresa escribe el suyo en Mantenedores → Empresa → Textos de actas.
+// Tipos de acta y su texto por defecto (vacío: cada empresa escribe el suyo).
 export const ACTA_KINDS = [
   { kind: 'entrega', field: 'acta_text', title: 'Acta de entrega', label: 'Texto del acta de entrega',
     help: 'Texto legal que se imprime sobre las firmas.',
@@ -14,15 +16,18 @@ export const ACTA_KINDS = [
 ]
 
 // Primera línea «# Título»: reemplaza el título del acta.
+// Separa el texto en título y párrafos.
 export function parseActaText(text) {
   const lines = String(text || '').trim().split(/\r?\n/)
   const title = lines[0]?.startsWith('# ') ? lines.shift().slice(2).trim() : null
   return { title, lines }
 }
 
+// Convierte **texto** en negrita.
 const bold = line => line.split(/\*\*(.+?)\*\*/g).map((part, i) => i % 2 ? <b key={i}>{part}</b> : part)
 
 // Admite párrafos, listas «1.» y **negrita**. Se arma con elementos, nunca con HTML escrito por el usuario.
+// Dibuja el cuerpo del acta (párrafos y listas) en pantalla.
 export function ActaBody({ lines }) {
   const blocks = []
   for (const raw of lines) {

@@ -1,13 +1,18 @@
+// Libreta documental: facturas, garantías, contratos y manuales ligados a un equipo, con aviso de vencimiento.
 import React, { useState } from 'react'
 import { Search, Plus, Download, Trash2 } from 'lucide-react'
 import { api } from '../api.js'
 import { Page, Table, Modal, Field, Select, DateInput, useData, run, fmtDate } from '../ui.jsx'
 import { confirmDialog } from '../system.jsx'
 
+// Categorías de documento.
 const CATEGORIES = { factura: 'Factura', garantia: 'Garantía', contrato: 'Contrato', manual: 'Manual', otro: 'Otro', acta: 'Acta firmada' }
+// Categorías que se pueden subir (las actas firmadas llegan desde Actas).
 const UPLOADABLE = Object.entries(CATEGORIES).filter(([k]) => k !== 'acta').map(([id, text]) => ({ id, text }))
+// Fecha límite para marcar un documento como "por vencer" (30 días).
 const soon = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10)
 
+// Ventana para subir un documento nuevo.
 function Upload({ onClose, onDone }) {
   const [assets] = useData('/assets')
   const [form, setForm] = useState({ title: '', category: 'factura', asset_id: '', expires_at: '' })
@@ -40,6 +45,7 @@ function Upload({ onClose, onDone }) {
   </Modal>
 }
 
+// Listado con filtros, descarga y eliminación.
 export default function Documents({ user }) {
   const [docs, load] = useData('/documents')
   const [f, setF] = useState({ q: '', category: '', due: false })

@@ -1,12 +1,16 @@
+// Marcas y modelos: columna de marcas a la izquierda y los modelos de la marca elegida a la derecha.
 import React, { useEffect, useState } from 'react'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
 import { api } from '../api.js'
 import { Select, useData, run } from '../ui.jsx'
 import { confirmDialog } from '../system.jsx'
 
+// Orden alfabético.
 const byName = (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base', numeric: true })
+// "1 modelo" / "3 modelos".
 const count = n => `${n} ${n === 1 ? 'modelo' : 'modelos'}`
 
+// Alta, edición y baja de marcas y modelos (con el tipo de equipo de cada modelo).
 export default function BrandsModels() {
   const [brands, loadBrands] = useData('/brands')
   const [models, loadModels] = useData('/models')

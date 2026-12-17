@@ -15,18 +15,26 @@ import { saveAttachment } from './attachments.js'
 import { slaFor } from './tickets.js'
 import { microsoftBox, googleBox, testGoogle, microsoftPost, graphCall, MS_SCOPES } from './mailbox.js'
 
+// Variables de entorno (.env).
 const env = process.env
+// Cada cuántos segundos se revisa el buzón.
 const POLL = Math.max(30, Number(env.MAIL_POLL_SECONDS) || 120)
 // Un remitente no puede llenar el sistema de tickets: tope por hora.
 const PER_SENDER_HOUR = 10
+// Forma válida de una dirección de correo.
 const EMAIL = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/
+// Forma válida del identificador de aplicación de Microsoft.
 const CLIENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// Forma válida del inquilino (tenant) de Microsoft.
 const TENANT = /^[A-Za-z0-9.-]{1,100}$/
 
+// Lista de dominios permitidos escrita por el administrador.
 const domainList = v => String(v || '').split(/[,;\s]+/).map(d => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean)
+// Escapa texto para HTML.
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
 
 // Contadores desde el último arranque, por empresa.
+// Contadores de la empresa desde el último arranque (leídos, creados, ignorados).
 const stats = new Map()
 const stat = company => {
   if (!stats.has(company)) stats.set(company, { last_run: null, last_ok: null, last_error: null, created: 0, replied: 0, skipped: 0, sent: 0 })
@@ -34,7 +42,9 @@ const stat = company => {
 }
 
 // ---------- Cuentas ----------
+// ¿Hay una aplicación de Microsoft configurada solo con variables de .env?
 const envConfigured = () => !!(env.MAIL_TENANT_ID && env.MAIL_CLIENT_ID && env.MAIL_CLIENT_SECRET && env.MAIL_MAILBOX)
+// Cuenta armada con las variables de .env.
 async function envAccount() {
   if (!envConfigured()) return null
   const company = Number(env.MAIL_COMPANY_ID) || (await q('select id from companies order by id limit 1'))[0]?.id
@@ -43,14 +53,17 @@ async function envAccount() {
     accept_unknown: env.MAIL_ACCEPT_UNKNOWN === '1', ack: env.MAIL_ACK === '1', replies: env.MAIL_REPLIES === '1', since: null
   } : null
 }
+// Cuenta guardada en la tabla mail_accounts.
 const stored = async company => (await q('select * from mail_accounts where company_id = $1', [company]))[0]
 // Lo conectado en pantalla manda sobre lo de .env.
+// Cuenta de una empresa (la conectada en pantalla manda sobre .env).
 async function accountFor(company) {
   const own = await stored(company)
   if (own) return own
   const e = await envAccount()
   return e?.company_id === company ? e : null
 }
+// Todas las cuentas a revisar.
 async function allAccounts() {
   const list = await q('select * from mail_accounts where enabled')
   const e = await envAccount()
@@ -59,6 +72,7 @@ async function allAccounts() {
 }
 
 const tokens = new Map() // empresa → token de acceso vigente
+// Token de acceso de Microsoft vigente; lo renueva si venció.
 async function microsoftToken(a) {
   const cached = tokens.get(a.company_id)
   if (cached && cached.until > Date.now() + 60_000 && cached.email === a.email) return cached.value
@@ -76,6 +90,7 @@ async function microsoftToken(a) {
   return r.body.access_token
 }
 
+// Abre el buzón de una cuenta con el proveedor que corresponda (Microsoft o Google).
 function openBox(a) {
   if (a.provider === 'google') return googleBox(a.email, unseal(a.secret))
   const base = a.provider === 'env' ? `/users/${encodeURIComponent(a.email)}` : '/me'
@@ -85,6 +100,7 @@ function openBox(a) {
 // ---------- Envío ----------
 // La misma conexión sirve para los avisos y para los tickets. Sale por el buzón de la empresa; si no tiene,
 // por la cuenta de Gmail configurada antes (o en .env) y, si tampoco, por cualquier buzón conectado.
+// Devuelve un objeto con send() para enviar correos desde el buzón de la empresa (avisos y respuestas).
 export async function mailSender(company) {
   let a = await accountFor(company)
   if (!a && smtpConfigured()) return { email: smtpFrom(), send: sendMail }
@@ -98,17 +114,21 @@ export async function mailSender(company) {
 
 // ---------- Lectura ----------
 // Respuestas automáticas, rebotes, listas y correos del propio sistema: no generan tickets (evita bucles).
+// Detecta respuestas automáticas, rebotes y listas para no crear tickets con ellos.
 function automatic(m, sender, own) {
   const h = Object.fromEntries((m.headers || []).map(x => [String(x.name).toLowerCase(), String(x.value).toLowerCase()]))
   return own.includes(sender) || /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster)@/.test(sender)
     || (h['auto-submitted'] && h['auto-submitted'] !== 'no') || /bulk|junk|list/.test(h.precedence || '') || 'x-auto-response-suppress' in h
 }
 // El proveedor comprobó que el remitente está suplantado. Solo vale la cabecera de más arriba (la que puso él).
+// ¿El proveedor marcó el remitente como suplantado (DMARC fallido)?
 const forged = m => /\bdmarc=fail\b/i.test((m.headers || []).find(h => String(h.name).toLowerCase() === 'authentication-results')?.value || '')
 
 // Asunto limpio: sin «RE:», «RV:», «FW:» repetidos.
+// Quita los «RE:» y «RV:» repetidos del asunto.
 const cleanSubject = s => String(s || '').replace(/^(\s*(re|rv|fw|fwd|enc)\s*:\s*)+/i, '').replace(/\[#\d+\]\s*/g, '').trim().slice(0, 200) || '(sin asunto)'
 // Solo el mensaje nuevo: se corta donde empieza la cita del correo anterior.
+// Se queda solo con el mensaje nuevo, sin el correo citado.
 function newText(body) {
   const t = String(body || '').replace(/\r\n/g, '\n')
   const cut = t.search(/\n(?:-{2,}\s*(?:original message|mensaje original)|_{5,}|(?:from|de):\s|(?:el|on) .{5,120}(?:escribió|wrote):)/i)
@@ -116,6 +136,7 @@ function newText(body) {
 }
 
 // En un ticket solo escriben quien lo pidió y el equipo de TI: el número en el asunto no da permiso a nadie más.
+// ¿Puede este remitente escribir en el ticket? Solo quien lo pidió y el equipo de TI.
 async function mayReply(run, company, ticket, sender) {
   if (String(ticket.source_email || '').toLowerCase() === sender) return true
   const [ok] = await run(`select 1 where exists (select 1 from people where id = $2 and company_id = $1 and lower(email) = $3)
@@ -125,6 +146,7 @@ async function mayReply(run, company, ticket, sender) {
   return !!ok
 }
 
+// Convierte un correo en ticket nuevo o en respuesta de uno existente, con sus adjuntos y límites por remitente.
 async function ingest(a, m, own) {
   const company = a.company_id
   const sender = String(m.from || '').trim().toLowerCase()
@@ -188,12 +210,14 @@ async function ingest(a, m, own) {
 }
 
 // Correo de respuesta automática al recibir un ticket nuevo (opcional).
+// Respuesta automática al recibir un ticket nuevo (opcional).
 const acknowledge = (box, m, number) => box.send({ to: m.from.trim().toLowerCase(), auto: true,
   subject: `[#${number}] Recibimos su solicitud: ${cleanSubject(m.subject)}`,
   text: `Hola ${m.name || ''},\n\nRegistramos su solicitud con el número #${number}. Para agregar información responda este correo sin cambiar el asunto.\n\nEquipo de TI` })
 
 // Avisa por correo a quien solicitó: una respuesta pública de TI o la solución. Nunca notas internas.
 // Corre aparte de la petición: si el envío falla, el ticket ya quedó guardado y el error solo se registra.
+// Avisa por correo a quien pidió el ticket cuando TI responde o lo resuelve.
 export async function notifyRequester(company, ticketId, text, heading = null) {
   try {
     const a = await accountFor(company)
@@ -209,7 +233,9 @@ export async function notifyRequester(company, ticketId, text, heading = null) {
   } catch (e) { console.error('Correo: no se pudo avisar al solicitante:', e.message) }
 }
 
+// Cuentas que se están revisando ahora (evita dos revisiones simultáneas de la misma).
 const running = new Set()
+// Revisa el buzón de una cuenta: lee los correos nuevos, los procesa y los marca como leídos.
 export async function checkMail(account) {
   const company = account.company_id
   if (running.has(company)) return { busy: true }
@@ -245,6 +271,7 @@ export async function checkMail(account) {
   }
 }
 
+// Arranca la revisión periódica de todos los buzones.
 export function startMail() {
   const round = async () => { for (const a of await allAccounts()) await checkMail(a) }
   const safe = () => round().catch(e => console.error('Correo:', e.message))
@@ -253,8 +280,10 @@ export function startMail() {
 }
 
 // ---------- Conexión desde la pantalla ----------
+// Inicios de sesión de Microsoft en curso por empresa.
 const pending = new Map() // empresa → inicio de sesión de Microsoft en curso
 
+// Guarda la cuenta conectada desde la pantalla y la prueba.
 async function connect(req, data) {
   const [taken] = await q('select company_id from mail_accounts where lower(email) = $1 and company_id <> $2', [data.email, req.company])
   if (taken) throw fail(400, 'Ese buzón ya está conectado a otra empresa')
@@ -273,6 +302,7 @@ async function connect(req, data) {
 }
 
 // Espera a que la persona escriba el código en la página de Microsoft.
+// Espera a que la persona ingrese el código en la página de Microsoft.
 async function waitForMicrosoft(req, flow) {
   let wait = flow.interval
   while (pending.get(req.company) === flow && Date.now() < flow.expires) {
@@ -293,9 +323,11 @@ async function waitForMicrosoft(req, flow) {
   if (pending.get(req.company) === flow) throw new Error('El código venció sin usarse')
 }
 
+// Rutas de Tickets → Correo (solo administradores).
 export function mailRoutes(app, wrap) {
   const ADMIN = allow('admin')
 
+  // Estado de la conexión y contadores.
   app.get('/api/helpdesk-mail', ADMIN, wrap(async (req, res) => {
     const a = await accountFor(req.company)
     const p = pending.get(req.company)
@@ -308,6 +340,7 @@ export function mailRoutes(app, wrap) {
     })
   }))
 
+  // Inicia la conexión con Microsoft (devuelve el código que se debe ingresar).
   app.post('/api/helpdesk-mail/microsoft', ADMIN, wrap(async (req, res) => {
     await confirmPassword(req.user.id, req.body?.password)
     const client_id = String(req.body.client_id || '').trim(), tenant = String(req.body.tenant || '').trim() || 'common'
@@ -325,6 +358,7 @@ export function mailRoutes(app, wrap) {
 
   app.delete('/api/helpdesk-mail/microsoft', ADMIN, wrap(async (req, res) => { pending.delete(req.company); res.json({ ok: true }) }))
 
+  // Conecta una cuenta de Google con su clave de aplicación.
   app.post('/api/helpdesk-mail/google', ADMIN, wrap(async (req, res) => {
     await confirmPassword(req.user.id, req.body?.password)
     const email = String(req.body.email || '').trim().toLowerCase()
@@ -337,6 +371,7 @@ export function mailRoutes(app, wrap) {
     res.json({ ok: true })
   }))
 
+  // Cambia las opciones del buzón (dominios permitidos, respuesta automática...).
   app.put('/api/helpdesk-mail', ADMIN, wrap(async (req, res) => {
     const before = await stored(req.company)
     if (!before) throw fail(400, 'Primero conecte un buzón')
@@ -354,6 +389,7 @@ export function mailRoutes(app, wrap) {
     res.json({ ok: true })
   }))
 
+  // Desconecta el buzón.
   app.delete('/api/helpdesk-mail', ADMIN, wrap(async (req, res) => {
     await confirmPassword(req.user.id, req.body?.password)
     const before = await stored(req.company)
@@ -369,6 +405,7 @@ export function mailRoutes(app, wrap) {
     res.json({ ok: true })
   }))
 
+  // Revisa el buzón ahora mismo.
   app.post('/api/helpdesk-mail/check', ADMIN, wrap(async (req, res) => {
     const a = await accountFor(req.company)
     if (!a?.enabled) throw fail(400, 'No hay un buzón activo')

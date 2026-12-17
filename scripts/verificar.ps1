@@ -2,6 +2,7 @@
 . "$PSScriptRoot\comun.ps1"
 $errores = 0
 
+# Revisa lo necesario ANTES de instalar: administrador, Windows Server, Node.js 22.12+, npm, PostgreSQL y que el puerto este libre.
 Paso 'Comprobando requisitos'
 try { Exigir-Administrador; Bien 'Permisos de administrador' } catch { Mal $_.Exception.Message; $errores++ }
 

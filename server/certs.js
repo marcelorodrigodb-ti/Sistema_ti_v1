@@ -9,14 +9,17 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import forge from 'node-forge'
 
+// Carpeta de certificados (certs por defecto).
 export const DIR = process.env.CERT_DIR || 'certs'
 const file = n => path.join(DIR, n)
+// Vigencia del certificado del servidor y de la CA, en días.
 const LEAF_DAYS = Number(process.env.CERT_LEAF_DAYS) || 397, CA_DAYS = 3650
 const RENEW_LEAF_DAYS = 30   // se renueva el del servidor cuando faltan menos de estos días
 const RENEW_CA_DAYS = 90     // y se crea CA nueva cuando a la CA le faltan menos de estos días
 const DAY = 86_400_000
 
 const KEY_FILE = path.resolve(process.env.DB_DRIVER === 'pglite' ? 'storage/demo-secret.key' : 'storage/secret.key')
+// Llave de cifrado compartida con accounts.js para guardar la clave de la CA.
 function secret(create) {
   if (!fs.existsSync(KEY_FILE)) {
     if (!create) return null
@@ -25,11 +28,13 @@ function secret(create) {
   }
   return fs.readFileSync(KEY_FILE)
 }
+// Cifra la clave privada de la CA antes de guardarla en disco.
 const seal = text => {
   const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', secret(true), iv)
   const data = Buffer.concat([c.update(text, 'utf8'), c.final()])
   return Buffer.concat([iv, c.getAuthTag(), data]).toString('base64')
 }
+// Descifra la clave de la CA (devuelve null si no se puede).
 const unseal = sealed => {
   const key = secret(false)
   if (!key) return null
@@ -48,11 +53,14 @@ export function hostNames() {
   for (const n of (process.env.CERT_HOSTS || '').split(',')) if (n.trim()) names.add(n.trim())
   return [...names]
 }
+// Distingue direcciones IP de nombres DNS para el campo SAN del certificado.
 const isIp = n => /^[\d.]+$/.test(n) || n.includes(':')
 
+// Genera un par de claves RSA de 2048 bits.
 const keyPair = () => new Promise((resolve, reject) => crypto.generateKeyPair('rsa', { modulusLength: 2048 }, (e, pub, priv) => e ? reject(e) :
   resolve({ publicKey: forge.pki.publicKeyFromPem(pub.export({ type: 'spki', format: 'pem' })), privateKey: forge.pki.privateKeyFromPem(priv.export({ type: 'pkcs8', format: 'pem' })) })))
 
+// Crea un certificado X.509 con el nombre y la vigencia dados.
 function base(cn, publicKey, days) {
   const c = forge.pki.createCertificate()
   c.publicKey = publicKey
@@ -63,6 +71,7 @@ function base(cn, publicKey, days) {
   return c
 }
 
+// Crea una autoridad certificadora (CA) nueva.
 async function newCa() {
   const keys = await keyPair()
   const ca = base(`Sistema TI CA (${os.hostname()})`, keys.publicKey, CA_DAYS)
@@ -72,6 +81,7 @@ async function newCa() {
   return { cert: ca, key: keys.privateKey }
 }
 
+// Crea el certificado del servidor firmado por la CA, con todos los nombres e IP del equipo.
 async function newLeaf(ca) {
   const keys = await keyPair()
   const leaf = base(os.hostname(), keys.publicKey, LEAF_DAYS)
@@ -85,9 +95,11 @@ async function newLeaf(ca) {
   return { cert: leaf, key: keys.privateKey }
 }
 
+// Escribe un archivo de forma atómica (archivo temporal y renombre) con permisos restringidos.
 const put = (name, data) => { const tmp = file(name) + '.new'; fs.writeFileSync(tmp, data, { mode: 0o600 }); fs.renameSync(tmp, file(name)) }
 
 // La CA con su clave, si la clave está guardada y se puede abrir.
+// Carga la CA con su clave, si esa clave está guardada y se puede abrir.
 function loadCa() {
   if (!fs.existsSync(file('ca.crt')) || !fs.existsSync(file('ca.key.sealed'))) return null
   const pem = unseal(fs.readFileSync(file('ca.key.sealed'), 'utf8'))
@@ -98,6 +110,7 @@ function loadCa() {
 const days = d => Math.floor((new Date(d) - Date.now()) / DAY)
 const read = n => fs.existsSync(file(n)) ? new crypto.X509Certificate(fs.readFileSync(file(n))) : null
 
+// Estado para la pantalla de Certificado SSL: vencimientos y nombres que faltan en el certificado.
 export function status() {
   const ca = read('ca.crt'), leaf = read('server.crt')
   if (!ca || !leaf) return { available: false }
@@ -136,6 +149,7 @@ export async function renew({ full = false } = {}) {
 }
 
 // Carga el certificado actual en un servidor https que ya está escuchando (sin reiniciar).
+// Carga el certificado nuevo en el servidor HTTPS en marcha (sin reiniciar).
 export const reload = server => server.setSecureContext({ key: fs.readFileSync(file('server.key')), cert: fs.readFileSync(file('server.crt')) })
 
 // Revisión al iniciar y cada 12 horas. «tell» recibe un texto HTML para avisar por Telegram/correo.

@@ -5,9 +5,12 @@ import { api } from '../api.js'
 import { useData, run } from '../ui.jsx'
 import { confirmDialog } from '../system.jsx'
 
+// Orden alfabético en español.
 const compare = (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base', numeric: true })
+// "1 cosa" / "3 cosas".
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
+// Fichas seleccionables (por ejemplo, los tipos de equipo que usan una lista).
 function Chips({ items, value, onToggle }) {
   return <div className="chips">{items.map(t => {
     const on = value.includes(t.id)
@@ -16,6 +19,7 @@ function Chips({ items, value, onToggle }) {
   })}</div>
 }
 
+// Listas de opciones configurables (RAM, disco...) y los tipos de equipo en que se piden.
 export default function Lists() {
   const [lists, loadLists] = useData('/lists')
   const [options, loadOptions] = useData('/list_options')

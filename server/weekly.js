@@ -3,11 +3,15 @@
 import { q } from './db.js'
 import { announce, reportSchedule } from './alerts.js'
 
+// Zona horaria de los reportes.
 const TZ = process.env.APP_TZ || 'America/Santiago'
+// Margen en minutos: si el servidor estaba apagado a la hora del reporte, aún se envía.
 const LATE = 5 * 60 // si el servidor estaba apagado a la hora, todavía se envía hasta 5 horas después, ese mismo día
+// Escapa texto para HTML.
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
 
 // Telegram admite unos 4000 caracteres por mensaje: un reporte largo se parte por líneas.
+// Parte un reporte largo en mensajes que quepan en Telegram.
 function chunks(title, lines) {
   const out = []
   let text = title
@@ -18,6 +22,7 @@ function chunks(title, lines) {
   return [...out, text]
 }
 
+// Reporte de insumos entregados la semana anterior.
 async function deliveries(company) {
   const monday = "date_trunc('week', now() at time zone $2)"
   const [range] = await q(`select to_char(${monday.replace('$2', '$1')} - interval '7 days', 'DD/MM') as "from", to_char(${monday.replace('$2', '$1')} - interval '1 day', 'DD/MM') as "to"`, [TZ])
@@ -37,6 +42,7 @@ async function deliveries(company) {
   return { heading: `Insumos entregados del ${range.from} al ${range.to}`, lines }
 }
 
+// Reporte del stock actual de insumos.
 async function stock(company) {
   const items = await q('select name, unit, stock, min_stock from consumables where company_id = $1 and active order by (stock < min_stock) desc, name', [company])
   const spare = await q(`select t.name, count(*)::int as n from assets a join asset_types t on t.id = a.type_id
@@ -50,12 +56,14 @@ async function stock(company) {
   return { heading: 'Stock del inventario', lines }
 }
 
+// Los reportes que se envían (clave -> función que los arma).
 export const REPORTS = {
   weekly_deliveries: { icon: '📦', build: deliveries },
   weekly_stock: { icon: '📋', build: stock }
 }
 
 // Devuelve true si salió por algún canal.
+// Arma un reporte y lo envía por los canales configurados.
 export async function sendReport(event, company) {
   const { icon, build } = REPORTS[event]
   const [c] = await q('select name from companies where id = $1', [company])
@@ -66,9 +74,11 @@ export async function sendReport(event, company) {
   return sent
 }
 
+// Fecha y hora local descompuestas en partes (día de la semana, hora, minuto).
 const local = now => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   .formatToParts(now).map(p => [p.type, p.value]))
 // Fecha de hoy si el reporte ya debe salir según su programación; si no, null.
+// ¿Ya toca enviar este reporte según su día y hora?
 export function reportDue(schedule, now = new Date()) {
   const t = local(now), minutes = Number(t.hour) * 60 + Number(t.minute)
   const [hour, minute] = schedule.time.split(':').map(Number), at = hour * 60 + minute
@@ -76,7 +86,9 @@ export function reportDue(schedule, now = new Date()) {
     ? `${t.year}-${t.month}-${t.day}` : null
 }
 
+// Reportes ya enviados o intentados hoy, para no repetirlos.
 const tries = new Map()
+// Cada minuto revisa qué reportes tocan.
 async function tick() {
   for (const event of Object.keys(REPORTS)) {
     const targets = await q('select company_id from alert_settings where enabled and (chat_id is not null or emails is not null)')
@@ -95,6 +107,7 @@ async function tick() {
   }
 }
 
+// Arranca el reloj de los reportes.
 export function startReports() {
   if (process.env.DB_DRIVER === 'pglite') return
   setInterval(() => tick().catch(e => console.error('Reporte semanal:', e.message)), 60_000).unref()

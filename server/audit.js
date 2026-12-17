@@ -6,27 +6,33 @@ import { entities, display } from './entities.js'
 // La trazabilidad de los equipos (asset_events) no se toca: es su historial.
 export const RETENTION_DAYS = 90
 
+// Elimina los registros de auditoría y de sesiones más viejos que RETENTION_DAYS.
 export async function purgeLogs() {
   for (const table of ['audit_log', 'session_log'])
     await q(`delete from ${table} where at < now() - make_interval(days => $1)`, [RETENTION_DAYS])
 }
 
+// IP real del cliente tomada del socket (no de cabeceras que pueden falsificarse).
 export const clientIp = req => (req.socket.remoteAddress || '').replace(/^::ffff:/, '')
 
+// Resume el user-agent en "navegador · sistema" para mostrarlo en el historial de sesiones.
 export function browser(ua = '') {
   const name = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Otro'
   const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'otro sistema'
   return `${name} en ${os}`
 }
 
+// Anota un movimiento: quién, qué acción, en qué módulo, sobre qué registro y qué campos cambiaron.
 export const audit = (req, action, module, record, changes = [], run = q) =>
   run('insert into audit_log(company_id, username, action, module, record, changes) values ($1,$2,$3,$4,$5,$6)',
     [req.company, req.user.username, action, module, String(record ?? '').slice(0, 200), JSON.stringify(changes)])
 
+// Anota un evento de sesión (inicio, cierre, fallo de ingreso...).
 export const sessionEvent = (req, username, event, detail = null) =>
   q('insert into session_log(username, event, detail, ip) values ($1,$2,$3,$4) returning id',
     [String(username ?? '').slice(0, 60), event, detail, clientIp(req)])
 
+// Convierte el valor de un campo en texto legible para la auditoría (resuelve referencias a otras tablas).
 async function text(field, value) {
   if (value === null || value === undefined || value === '') return ''
   if (field.type === 'ref') {
@@ -54,6 +60,7 @@ async function text(field, value) {
   return String(value).slice(0, 200)
 }
 
+// Nombre con que se identifica un registro en el historial.
 const recordName = row => row.code && !row.name ? row.code : row.name || row.title || row.hostname || row.port || `#${row.id}`
 
 // Compara el antes y el después de un registro de un módulo CRUD.

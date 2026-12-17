@@ -1,6 +1,7 @@
 import React from 'react'
 import { Users, Wallet, Shapes, Building2, Network, LifeBuoy } from 'lucide-react'
 
+// Tarjetas de acceso a cada mantenedor.
 const CARDS = [
   ['personas', 'Gestión de personas', 'Áreas, cargos, trabajadores y organigrama.', Users, ['admin', 'ti', 'rrhh']],
   ['cost_centers', 'Centros de costo y proveedores', 'Códigos de imputación y datos de proveedores.', Wallet, ['admin', 'ti', 'rrhh']],
@@ -11,8 +12,10 @@ const CARDS = [
 ]
 
 // Permiso del perfil para cada tarjeta.
+// Sección de Mantenedores -> módulo de permisos.
 const SECTION = { personas: 'm_personas', cost_centers: 'm_costs', equipos: 'm_equipos', vlans: 'm_vlans', companies: 'm_company', mesa: 'm_tickets' }
 
+// Portada de Mantenedores: muestra solo las secciones que el usuario puede ver.
 export default function Mantenedores({ user, perms }) {
   return <div className="container">
     <h1>Mantenedores</h1>

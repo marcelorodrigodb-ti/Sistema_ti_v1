@@ -2,6 +2,7 @@
 import React, { useState } from 'react'
 import Crud from '../Crud.jsx'
 
+// Las dos vistas del catálogo: accesorios e insumos, con las columnas de cada una.
 const VIEWS = {
   accesorios: { label: 'Accesorios', newLabel: 'Nuevo accesorio', category: 'accesorio',
     match: r => r.category !== 'consumible', fields: ['name', 'sku', 'unit', 'min_stock', 'active'] },
@@ -9,6 +10,7 @@ const VIEWS = {
     match: r => r.category === 'consumible', fields: ['name', 'sku', 'kind', 'compatible', 'unit', 'min_stock', 'active'] }
 }
 
+// Catálogo de accesorios e insumos (misma tabla, separados por categoría).
 export default function Articles({ def, user }) {
   const [view, setView] = useState('accesorios')
   const { newLabel, category, match, fields } = VIEWS[view]

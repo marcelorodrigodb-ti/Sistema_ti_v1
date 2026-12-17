@@ -4,10 +4,14 @@ import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronLeft, ChevronRight, CalendarDays, TriangleAlert, CircleHelp, Check } from 'lucide-react'
 
 /* ---------- Avisos y confirmaciones ---------- */
+// Función que enseña un aviso o confirmación; la reemplaza SystemHost al montarse.
 let show = () => {}
+// Aviso propio (reemplaza a alert). Devuelve una promesa que se cumple al cerrarlo.
 export const notify = message => new Promise(done => show({ message, done }))
+// Confirmación propia (reemplaza a confirm). Devuelve true si el usuario acepta.
 export const confirmDialog = (message, accept = 'Aceptar') => new Promise(done => show({ message, accept, ask: true, done }))
 
+// Mensaje en español para un campo inválido (en vez del texto del navegador).
 const reason = el => {
   const v = el.validity
   if (v.valueMissing) return el.type === 'checkbox' ? 'Marque esta casilla' : 'Complete este campo'
@@ -17,6 +21,7 @@ const reason = el => {
   return 'Revise el valor ingresado'
 }
 
+// Se monta una vez en la raíz: dibuja los avisos, confirmaciones y los mensajes de validación de formularios.
 export function SystemHost() {
   const [queue, setQueue] = useState([])
   const [hint, setHint] = useState(null)
@@ -71,6 +76,7 @@ export function SystemHost() {
 }
 
 /* ---------- Panel flotante junto a un control ---------- */
+// Globo anclado a un elemento (lo usan las listas y el calendario); se reubica para no salirse de la pantalla.
 function Popover({ anchor, onClose, children, className }) {
   const ref = useRef()
   const [style, setStyle] = useState({ visibility: 'hidden' })
@@ -97,9 +103,11 @@ function Popover({ anchor, onClose, children, className }) {
 }
 
 // Campo oculto para que el formulario exija un valor.
+// Input oculto que hace obligatorio un campo propio (lista o fecha) en la validación del formulario.
 const Required = ({ value }) => <input className="validator" tabIndex={-1} aria-hidden="true" required value={value ?? ''} onChange={() => {}} />
 
 /* ---------- Lista desplegable ---------- */
+// Lista desplegable propia con búsqueda (si hay más de 7 opciones), teclado y opción para vaciar.
 export function Select({ value, onChange, options, placeholder = '—', required, clearable = true, disabled, label }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
@@ -142,11 +150,16 @@ export function Select({ value, onChange, options, placeholder = '—', required
 }
 
 /* ---------- Fecha y calendario ---------- */
+// Nombres de los meses para el calendario.
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+// Rellena con cero a la izquierda (5 -> 05).
 const pad = n => String(n).padStart(2, '0')
+// Arma una fecha ISO AAAA-MM-DD.
 const iso = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`
+// Fecha ISO a texto dd-mm-aaaa.
 const toText = v => v ? v.slice(0, 10).split('-').reverse().join('-') : ''
 // Acepta d-m-aaaa o d/m/aaaa; devuelve null si la fecha no existe.
+// Lee una fecha escrita dd-mm-aaaa (o con / o .) y la valida.
 function parse(text) {
   const m = text.trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/)
   if (!m) return null
@@ -155,6 +168,7 @@ function parse(text) {
   return date.getMonth() === month && date.getDate() === d && y > 1900 ? iso(y, month, d) : null
 }
 
+// Calendario desplegable: días, meses y años.
 function Calendar({ value, onPick }) {
   const now = new Date()
   const base = value ? new Date(value.slice(0, 10) + 'T00:00:00') : now
@@ -199,6 +213,7 @@ function Calendar({ value, onPick }) {
   </>
 }
 
+// Campo de fecha: se escribe o se elige en el calendario; entrega la fecha ISO.
 export function DateInput({ value, onChange, required, disabled, label }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState(toText(value))

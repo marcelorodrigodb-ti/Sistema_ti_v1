@@ -7,7 +7,9 @@ import { Page, useData, run } from '../ui.jsx'
 
 // Vista previa de un mapa: las posiciones se reducen para que quepan, pero los equipos mantienen un tamaño fijo y legible.
 // Con el estado en vivo, los cables en línea llevan paquetes y los equipos un punto verde o rojo.
+// Tamaño de la miniatura de cada mapa.
 const W = 380, H = 250
+// Miniatura de una topología con el estado de sus enlaces.
 export function Thumb({ data, status = {} }) {
   const { nodes = [], links = [] } = data
   if (!nodes.length) return <div className="thumb-empty"><Workflow size={30} /><span>Mapa vacío</span></div>
@@ -53,11 +55,13 @@ export function Thumb({ data, status = {} }) {
   </svg>
 }
 
+// Resumen del estado de un mapa (cuántos enlaces caídos).
 const summary = (data, status) => {
   const states = data.nodes.map(n => status[n.host_id]).filter(Boolean)
   return { up: states.filter(s => s.up).length, down: states.filter(s => !s.up).length }
 }
 
+// Redes → Topologías: lista de mapas y editor (Diagrams).
 export default function Topologies({ arg, user }) {
   const [list, load] = useData('/diagrams')
   const [status, setStatus] = useState({})

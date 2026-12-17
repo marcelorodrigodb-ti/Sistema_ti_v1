@@ -4,15 +4,21 @@ import { fail, allow, newPasswordHash, confirmPassword, revoke } from './auth.js
 import { audit, sessionEvent } from './audit.js'
 import { checkRef, formatRut } from './crud.js'
 
+// Roles del sistema.
 const ROLES = ['admin', 'ti', 'rrhh', 'jefe', 'usuario', 'lectura']
+// Recorta y limpia un texto; vacío pasa a null.
 const TEXT = (v, max) => String(v ?? '').trim().slice(0, max) || null
+// Nombres legibles de los campos para la auditoría.
 const LABELS = { local_only: 'Solo desde el servidor', first_names: 'Nombres', last_name: 'Primer apellido', second_last_name: 'Segundo apellido', rut: 'RUT', email: 'Correo', phone_code: 'Código de país', phone: 'Teléfono', valid_until: 'Vigente hasta', role: 'Rol', profile_id: 'Perfil', active: 'Activo', person_id: 'Persona vinculada' }
 // Si cambia alguno de estos (o la clave), el usuario tiene que volver a ingresar.
+// Campos que afectan el acceso: si cambian, se cierran las sesiones del usuario.
 const ACCESS = ['role', 'profile_id', 'active', 'person_id', 'valid_until', 'local_only']
+// Columnas que se devuelven de un usuario (nunca el hash de la clave).
 const FIELDS = `id, username, role, person_id, active, first_names, last_name, second_last_name, rut, email, phone_code, phone, valid_until::text as valid_until,
   coalesce(valid_until < current_date, false) as expired,
   profile_id, (select name from profiles p where p.id = users.profile_id) as profile, tg_required, tg_2fa, (tg_chat_id is not null) as tg_linked, local_only`
 
+// Valida y arma los datos de un usuario (rol, perfil, vigencia, persona vinculada).
 async function clean(body, id, company) {
   if (!ROLES.includes(body.role)) throw fail(400, 'Rol inválido')
   await checkRef('people', body.person_id || null, company, 'Persona')
@@ -39,14 +45,17 @@ async function clean(body, id, company) {
 }
 
 // Siempre debe quedar un administrador que no caduque: si no, nadie podría volver a entrar.
+// Impide dejar el sistema sin ningún administrador activo.
 async function keepAnAdmin(id, next) {
   if (next && next.role === 'admin' && next.active && !next.valid_until) return
   if (!(await q("select 1 from users where role = 'admin' and active and valid_until is null and id <> $1", [id])).length)
     throw fail(400, 'Debe quedar al menos un administrador activo y sin fecha de término')
 }
 
+// Rutas de usuarios: cada uno cambia su clave y datos; la administración es solo para admin.
 export function userRoutes(app, wrap) {
   // Cambio de la clave propia (obligatorio tras recibir una temporal).
+  // El usuario cambia su propia clave (cierra sus demás sesiones).
   app.post('/api/password', wrap(async (req, res) => {
     const { current, password } = req.body || {}
     await confirmPassword(req.user.id, current)
@@ -60,10 +69,12 @@ export function userRoutes(app, wrap) {
   // Cada usuario edita sus datos personales; rol, vigencia y persona los maneja un administrador.
   const PERSONAL = ['first_names', 'last_name', 'second_last_name', 'rut', 'email', 'phone_code', 'phone']
   const own = async id => (await q(`select ${FIELDS}, company_id from users where id = $1`, [id]))[0]
+  // Datos personales del usuario.
   app.get('/api/profile', wrap(async (req, res) => {
     const u = await own(req.user.id)
     res.json(Object.fromEntries(PERSONAL.map(k => [k, u[k]])))
   }))
+  // Guarda sus datos personales.
   app.post('/api/profile', wrap(async (req, res) => {
     const old = await own(req.user.id)
     // Solo se toman los campos personales de lo recibido; el resto queda como está.
@@ -79,9 +90,11 @@ export function userRoutes(app, wrap) {
     if (!u) throw fail(404, 'No existe')
     return u
   }
+  // Lista de usuarios.
   app.get('/api/users', ADMIN, wrap(async (req, res) =>
     res.json(await q(`select ${FIELDS} from users where company_id = $1 order by username`, [req.company]))))
 
+  // Crea un usuario con clave temporal (debe cambiarla al entrar).
   app.post('/api/users', ADMIN, wrap(async (req, res) => {
     const username = String(req.body.username || '').trim()
     if (!username || username.length > 60) throw fail(400, 'Indique el nombre de usuario (hasta 60 caracteres)')
@@ -93,6 +106,7 @@ export function userRoutes(app, wrap) {
     res.json({ ok: true })
   }))
 
+  // Modifica un usuario; si cambia acceso o clave, cierra sus sesiones.
   app.put('/api/users/:id', ADMIN, wrap(async (req, res) => {
     const id = Number(req.params.id) || 0
     const old = await find(req, id)
@@ -122,6 +136,7 @@ export function userRoutes(app, wrap) {
     res.json({ ok: true })
   }))
 
+  // Elimina un usuario (nunca a sí mismo ni al último administrador).
   app.delete('/api/users/:id', ADMIN, wrap(async (req, res) => {
     const id = Number(req.params.id) || 0
     const old = await find(req, id)

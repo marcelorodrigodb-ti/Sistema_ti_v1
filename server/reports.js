@@ -2,10 +2,13 @@
 import { q } from './db.js'
 import { allow, fail } from './auth.js'
 
+// Nombres cortos de los meses para los gráficos.
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic']
+// Formatea un monto en pesos chilenos.
 const clp = n => '$' + Math.round(n).toLocaleString('es-CL')
 
 // Serie mensual completa (con ceros) desde hace `n` meses hasta el mes actual.
+// Completa los meses sin datos para que la serie sea continua.
 const series = (n, rows) => {
   const got = new Map(rows.map(r => [r.m, Number(r.v)])), now = new Date(), out = []
   for (let i = n - 1; i >= 0; i--) {
@@ -14,12 +17,15 @@ const series = (n, rows) => {
   }
   return out
 }
+// Suma meses a una fecha ISO.
 const addMonths = (iso, n) => {
   const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number), t = new Date(y, m - 1 + n, d)
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
 }
+// Convierte a número el valor de cada fila (PostgreSQL devuelve texto en los sumas).
 const num = r => r.map(x => ({ ...x, value: Number(x.value) }))
 
+// Una función por pestaña de Reportes; cada una consulta la base y devuelve tarjetas y bloques ya calculados.
 const TABS = {
   async activos(c) {
     const [k] = await q(`select
@@ -143,7 +149,9 @@ const TABS = {
   }
 }
 
+// Ruta de Reportes (admin y TI).
 export function reportRoutes(app) {
+  // Devuelve el reporte de la pestaña pedida.
   app.get('/api/reports/:tab', allow('admin', 'ti'), async (req, res, next) => {
     try {
       const tab = TABS[req.params.tab]

@@ -3,6 +3,7 @@
 #   -Quitar      elimina la regla
 param([string[]]$RedesExtra, [switch]$Quitar)
 . "$PSScriptRoot\comun.ps1"
+# Crea la regla de entrada TCP solo para redes privadas (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 y las extra indicadas). Nunca abre a internet.
 try {
     Exigir-Administrador
     Exigir-MismaCarpeta

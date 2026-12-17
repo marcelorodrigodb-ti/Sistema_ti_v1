@@ -5,6 +5,7 @@ import { Modal } from '../ui.jsx'
 import { parseCode } from '../code.js'
 
 // Dice la causa real en vez de un mensaje genérico.
+// Traduce los errores de la cámara a un mensaje claro (la cámara exige HTTPS o localhost).
 function cameraProblem(e) {
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
     return location.protocol === 'https:'
@@ -16,6 +17,7 @@ function cameraProblem(e) {
   return 'No se pudo usar la cámara.'
 }
 
+// Lee un código QR o de barras de una imagen.
 function decode(source, width, height) {
   const scale = Math.min(1, 1000 / Math.max(width, height))
   const canvas = Object.assign(document.createElement('canvas'), { width: width * scale, height: height * scale })
@@ -24,6 +26,7 @@ function decode(source, width, height) {
   return jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height)?.data
 }
 
+// Escáner con la cámara del equipo: devuelve el código leído.
 export default function Scanner({ onCode, onClose }) {
   const video = useRef()
   const [error, setError] = useState('')

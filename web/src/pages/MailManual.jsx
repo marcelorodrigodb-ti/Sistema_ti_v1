@@ -2,9 +2,12 @@
 import React from 'react'
 import { ArrowLeft, Printer } from 'lucide-react'
 
+// Enlace externo.
 const Link = ({ url }) => <a href={url} target="_blank" rel="noreferrer">{url.replace('https://', '')}</a>
+// Sección del manual.
 const Section = ({ title, children }) => <section className="card manual-part"><h2>{title}</h2>{children}</section>
 
+// Errores frecuentes al conectar el buzón y su solución.
 const ERRORS = [
   ['AADSTS7000218', 'No se activó «Permitir flujos de cliente públicos» (paso 2).'],
   ['AADSTS50194 o AADSTS50059', 'La aplicación es solo de su empresa: complete el campo «Inquilino» con el Id. de directorio.'],
@@ -15,6 +18,7 @@ const ERRORS = [
   ['El código venció sin usarse', 'Pida un código nuevo; dura unos 15 minutos.']
 ]
 
+// Manual paso a paso para conectar el buzón de tickets (Microsoft o Google); se puede imprimir.
 export default function MailManual() {
   return <div className="manual print-area">
     <div className="row manual-bar">

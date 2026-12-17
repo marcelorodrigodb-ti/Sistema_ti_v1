@@ -7,21 +7,29 @@ import { fail, createSession, confirmPassword, revoke } from './auth.js'
 import { audit, sessionEvent, clientIp } from './audit.js'
 import { telegramReady, sendHtml, botUpdates, botName } from './alerts.js'
 
+// Hash SHA-256 de los códigos (en memoria nunca queda el código en claro).
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex')
+// Vigencia del código, intentos permitidos, espera entre reenvíos y vigencia del código de vinculación.
 const CODE_MIN = 5, MAX_TRIES = 5, RESEND_SECONDS = 20, LINK_MIN = 10
+// Códigos enviados que esperan ser ingresados.
 const challenges = new Map() // id -> { userId, username, hash, exp, tries, ip }
+// Códigos de vinculación pendientes.
 const links = new Map()      // código de vinculación -> { userId, exp }
+// Cuándo se envió el último código a cada usuario (para limitar reenvíos).
 const lastSent = new Map()   // userId -> ms
 
+// Elimina lo vencido de los tres mapas anteriores.
 const prune = () => {
   const now = Date.now()
   for (const [k, v] of challenges) if (v.exp < now) challenges.delete(k)
   for (const [k, v] of links) if (v.exp < now) links.delete(k)
   if (lastSent.size > 2000) for (const [k, t] of lastSent) if (now - t > 3_600_000) lastSent.delete(k)
 }
+// Escapa texto para HTML.
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
 
 // Segundo paso del ingreso: envía el código y devuelve el identificador de la verificación.
+// Genera y envía por Telegram el código del segundo paso; devuelve el identificador del desafío.
 export async function start(u, req) {
   prune()
   const now = Date.now()
@@ -41,6 +49,7 @@ export async function start(u, req) {
   return id
 }
 
+// Verifica el código ingresado y, si es correcto, crea la sesión.
 export async function finishLogin(req) {
   prune()
   const id = String(req.body?.challenge || ''), code = String(req.body?.code || '').replace(/\s/g, '')
@@ -60,9 +69,12 @@ export async function finishLogin(req) {
   return createSession(u.id, u.username, req, 'Con verificación en dos pasos')
 }
 
+// Muestra solo los últimos 3 dígitos del chat de Telegram.
 const mask = id => id ? '••••' + String(id).slice(-3) : null
 
+// Rutas de la verificación en dos pasos (cada usuario gestiona la suya).
 export function twoFactorRoutes(app, wrap) {
+  // Estado de la verificación del usuario.
   app.get('/api/2fa', wrap(async (req, res) => {
     const [u] = await q('select tg_chat_id, tg_2fa, tg_required from users where id = $1', [req.user.id])
     let bot = null
@@ -71,6 +83,7 @@ export function twoFactorRoutes(app, wrap) {
   }))
 
   // 1) Pide un código de vinculación que el usuario le escribe al bot.
+  // Genera el código de vinculación que el usuario escribe al bot de Telegram.
   app.post('/api/2fa/link', wrap(async (req, res) => {
     if (!telegramReady()) throw fail(400, 'El bot de Telegram no está configurado. Pida a un administrador configurarlo en Redes → Alertas.')
     prune()
@@ -81,6 +94,7 @@ export function twoFactorRoutes(app, wrap) {
     res.json({ code, bot: await botName().catch(() => null), minutes: LINK_MIN })
   }))
   // 2) Busca ese código entre los mensajes que recibió el bot.
+  // Comprueba si el bot ya recibió el código y vincula el chat.
   app.post('/api/2fa/link/check', wrap(async (req, res) => {
     prune()
     const mine = [...links].find(([, v]) => v.userId === req.user.id)
@@ -101,6 +115,7 @@ export function twoFactorRoutes(app, wrap) {
     await audit(req, 'Modificó', 'Seguridad', req.user.username, [{ field: 'Telegram', before: 'sin vincular', after: 'vinculado' }])
     res.json({ ok: true, chat: mask(chat) })
   }))
+  // Activa la verificación en dos pasos.
   app.post('/api/2fa/enable', wrap(async (req, res) => {
     await confirmPassword(req.user.id, req.body?.password)
     const [u] = await q('select tg_chat_id from users where id = $1', [req.user.id])
@@ -109,6 +124,7 @@ export function twoFactorRoutes(app, wrap) {
     await audit(req, 'Modificó', 'Seguridad', req.user.username, [{ field: 'Verificación en dos pasos', before: 'desactivada', after: 'activada' }])
     res.json({ ok: true })
   }))
+  // La desactiva (pide la clave).
   app.post('/api/2fa/disable', wrap(async (req, res) => {
     await confirmPassword(req.user.id, req.body?.password)
     const [u] = await q('select tg_required from users where id = $1', [req.user.id])
@@ -119,6 +135,7 @@ export function twoFactorRoutes(app, wrap) {
   }))
 
   // Administrador: exigirla a un usuario o restablecer su vínculo (si perdió el Telegram).
+  // Un administrador la exige o la restablece para otro usuario.
   app.post('/api/users/:id/2fa', wrap(async (req, res) => {
     if (req.user.role !== 'admin' || req.user.readonly) throw fail(403, 'Solo un administrador puede hacerlo')
     const id = Number(req.params.id) || 0

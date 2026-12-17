@@ -1,3 +1,4 @@
+// Diseñador de etiquetas: elementos (texto, QR, código de barras, logo) que se arrastran sobre la etiqueta, plantillas guardadas e impresión.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import JsBarcode from 'jsbarcode'
@@ -6,20 +7,27 @@ import { api } from '../api.js'
 import { confirmDialog, notify } from '../system.jsx'
 import { Page, Modal, Field, Select, useData, run, fmtDate } from '../ui.jsx'
 
+// Píxeles por milímetro en pantalla.
 const MM = 3.7795 // px por mm
+// Tipos de elemento que se pueden agregar.
 const ELEMENTS = [['text', 'Texto'], ['qr', 'QR'], ['barcode', 'Barras'], ['logo', 'Logo'], ['image', 'Imagen'], ['box', 'Marco'], ['ellipse', 'Círculo'], ['line', 'Línea']]
+// Estados de equipo para los datos de ejemplo.
 const STATUS = { disponible: 'Disponible', asignado: 'Asignado', reparacion: 'En reparación', baja: 'De baja' }
+// Fuentes disponibles.
 const FONTS = { sans: 'Arial, Helvetica, sans-serif', serif: 'Georgia, "Times New Roman", serif', mono: '"Courier New", monospace' }
 
 // Campos propios de todo equipo. Los datos del tipo (procesador, memoria, MAC…) se suman solos desde «Tipos de equipo».
+// Elementos de la plantilla inicial.
 const BASE = [
   ['empresa', 'Empresa'], ['codigo', 'Código'], ['tipo', 'Tipo'], ['marca', 'Marca'], ['modelo', 'Modelo'], ['serie', 'N° de serie'], ['hostname', 'Nombre / hostname'],
   ['estado', 'Estado'], ['usuario', 'Asignado a'], ['area', 'Área propietaria'], ['comprado_para', 'Comprado para'], ['centro_costo', 'Centro de costo'],
   ['proveedor', 'Proveedor'], ['costo', 'Costo'], ['ubicacion', 'Ubicación'], ['compra', 'Fecha de compra'], ['garantia', 'Garantía hasta'], ['renovacion', 'Renovar el'],
   ['accesorios', 'Accesorios'], ['especificaciones', 'Otras especificaciones'], ['observaciones', 'Observaciones'], ['hoy', 'Fecha de impresión'], ['url', 'Enlace de trazabilidad']
 ]
+// Marcadores {{dato}} que se reemplazan por los datos del equipo.
 const TOKEN = /\{\{([^{}]+)\}\}/g
 
+// Dibuja un código de barras.
 function Barcode({ value }) {
   const svg = useRef()
   useEffect(() => {
@@ -34,14 +42,17 @@ function Barcode({ value }) {
   return <svg ref={svg} />
 }
 
+// Dibuja un código QR con la dirección del equipo.
 function Qr({ value, color }) {
   const [src, setSrc] = useState('')
   useEffect(() => { QRCode.toDataURL(value || ' ', { margin: 0, width: 300, color: { dark: color || '#000000', light: '#0000' } }).then(setSrc) }, [value, color])
   return src && <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
 }
 
+// Reemplaza los marcadores de un texto por los datos del equipo.
 const fill = (text, data) => String(text ?? '').replace(TOKEN, (_, k) => data[k.trim()] ?? '')
 
+// Dibuja un elemento de la etiqueta.
 function Element({ el, data, logo }) {
   const text = fill(el.text, data)
   const color = el.color || '#000000'
@@ -61,6 +72,7 @@ function Element({ el, data, logo }) {
   }}><span style={{ maxWidth: '100%' }}>{text}</span></div>
 }
 
+// Dibuja la etiqueta completa con sus elementos.
 function Label({ tpl, data, logo, onDown, onResize, selected, scale = 1 }) {
   return <div className="label" style={{ width: tpl.width_mm + 'mm', height: tpl.height_mm + 'mm', background: tpl.bg || '#fff' }}>
     {tpl.elements.map((el, i) => <div key={i} className={'el' + (selected === i ? ' selected' : '')}
@@ -72,18 +84,21 @@ function Label({ tpl, data, logo, onDown, onResize, selected, scale = 1 }) {
   </div>
 }
 
+// Plantilla en blanco.
 const NEW = () => ({ name: 'Etiqueta 50x25', width_mm: 50, height_mm: 25, elements: [
   { type: 'qr', x: 1.5, y: 3, w: 18, h: 18, text: '{{url}}' },
   { type: 'text', x: 21, y: 3, w: 28, h: 4, text: '{{empresa}}', size: 7, bold: true },
   { type: 'text', x: 21, y: 8, w: 28, h: 5, text: '{{codigo}}', size: 11, bold: true },
   { type: 'text', x: 21, y: 14, w: 28, h: 4, text: 'S/N {{serie}}', size: 6 }] })
 
+// Valores por defecto de un elemento nuevo.
 const DEFAULTS = {
   text: { w: 25, h: 4, text: '{{codigo}}', size: 8 }, qr: { w: 15, h: 15, text: '{{url}}' }, barcode: { w: 30, h: 8, text: '{{codigo}}' },
   logo: { w: 12, h: 8 }, image: { w: 12, h: 12 }, box: { w: 20, h: 10, stroke: 0.3 }, ellipse: { w: 10, h: 10, stroke: 0.3 }, line: { w: 20, h: 0.4 }
 }
 
 // Los datos de un equipo para rellenar una etiqueta (campos propios y los del tipo de equipo).
+// Hook: datos y logo de la empresa para rellenar etiquetas.
 export function useLabelData(company) {
   const [types] = useData('/asset_types')
   const [lists] = useData('/lists')
@@ -125,6 +140,7 @@ export function useLabelData(company) {
   return { types, dynamic, dataFor }
 }
 
+// Diseñador de etiquetas.
 export default function Labels({ company }) {
   const [templates, load] = useData('/labels')
   const [assets] = useData('/assets')
@@ -349,6 +365,7 @@ export default function Labels({ company }) {
 }
 
 // Imprimir la etiqueta de un equipo desde el inventario: solo se elige la plantilla.
+// Ventana para imprimir las etiquetas de un equipo.
 export function PrintLabels({ asset, company, onClose }) {
   const [templates] = useData('/labels')
   const { dataFor } = useLabelData(company)

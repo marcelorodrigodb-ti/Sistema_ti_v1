@@ -8,7 +8,9 @@ import { allow, fail } from './auth.js'
 import { audit } from './audit.js'
 import { addEvent } from './crud.js'
 
+// Carpeta de archivos subidos (actas firmadas).
 const UPLOADS = path.resolve(process.env.DB_DRIVER === 'pglite' ? 'storage/demo-files' : 'storage/files')
+// Valida que el valor sea un entero positivo.
 const whole = (v, label) => {
   const n = Number(v)
   if (!Number.isInteger(n) || n <= 0) throw fail(400, `${label}: valor inválido`)
@@ -60,6 +62,7 @@ export async function voidable(run, req, table, label) {
   if (doc.voided_at) throw fail(400, `El documento N° ${doc.number} ya está anulado`)
   return { doc, reason }
 }
+// Marca un documento como anulado: quién, cuándo y por qué.
 export const markVoided = async (run, req, table, id, reason) =>
   (await run(`update ${table} set voided_at = now(), voided_by = $1, void_reason = $2 where id = $3 returning *`, [req.user.username, reason, id]))[0]
 
@@ -136,11 +139,16 @@ export async function removeVoided(run, req, table, label, module) {
   return { ok: true }
 }
 
+// Rutas de actas y hojas de entrega: anular, eliminar, subir el acta firmada, listar y crear entregas.
 export function deliveryRoutes(app, IT, wrap) {
+  // Elimina para siempre un acta ya anulada (solo administradores).
   app.delete('/api/actas/:id', allow('admin'), wrap(async (req, res) => res.json(await tx(run => removeVoided(run, req, 'actas', 'Acta', 'Actas')))))
+  // Elimina para siempre una hoja de entrega ya anulada.
   app.delete('/api/deliveries/:id', allow('admin'), wrap(async (req, res) => res.json(await tx(run => removeVoided(run, req, 'deliveries', 'Hoja de entrega', 'Entregas')))))
+  // Borra todas las entregas para partir de cero (administrador, no se puede deshacer).
   app.post('/api/deliveries/reset', allow('admin'), wrap(async (req, res) => res.json(await tx(run => reset(run, req)))))
   // Acta firmada: se sube el escaneo (PDF o imagen) con la fecha de firma; desde esa fecha corre la vigencia.
+  // Sube el acta firmada (PDF o imagen) y la deja asociada al acta.
   app.post('/api/actas/:id/signed', IT, wrap(async (req, res) => {
     const date = String(req.query.date || ''), name = path.basename(String(req.query.name || 'acta-firmada')).slice(0, 200)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw fail(400, 'Fecha de firma inválida')
@@ -167,18 +175,23 @@ export function deliveryRoutes(app, IT, wrap) {
       res.json(out)
     } catch (e) { fs.rmSync(path.join(UPLOADS, stored), { force: true }); throw e }
   }))
+  // Descarga el acta firmada.
   app.get('/api/actas/:id/signed', allow('admin', 'ti', 'rrhh'), wrap(async (req, res) => {
     const [a] = await q('select number, signed_file, signed_name from actas where id = $1 and company_id = $2', [whole(req.params.id, 'Acta'), req.company])
     if (!a?.signed_file) throw fail(404, 'No hay acta firmada')
     await audit(req, 'Descargó', 'Actas', `N° ${a.number} · acta firmada`)
     res.download(path.join(UPLOADS, a.signed_file), a.signed_name || 'acta-firmada')
   }))
+  // Anula un acta (si sus equipos siguen como ella los dejó).
   app.post('/api/actas/:id/void', IT, wrap(async (req, res) => res.json(await tx(run => voidActa(run, req)))))
+  // Anula una hoja de entrega y devuelve los artículos al stock.
   app.post('/api/deliveries/:id/void', IT, wrap(async (req, res) => res.json(await tx(run => voidDelivery(run, req)))))
 
+  // Lista las hojas de entrega de insumos y periféricos.
   app.get('/api/deliveries', allow('admin', 'ti', 'rrhh'), wrap(async (req, res) =>
     res.json(await listDocs('deliveries', req.company, 'number'))))
 
+  // Crea una hoja de entrega: descuenta stock y deja los movimientos.
   app.post('/api/deliveries', IT, wrap(async (req, res) => {
     const { items = [], notes } = req.body
     if (!Array.isArray(items) || !items.length) throw fail(400, 'Agregue al menos un artículo')

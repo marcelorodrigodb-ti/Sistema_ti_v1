@@ -6,9 +6,11 @@ import { CODES } from './Admin.jsx'
 import { RULES } from './password.js'
 import TwoFactor from './TwoFactor.jsx'
 
+// Formulario vacío del cambio de clave.
 const EMPTY = { current: '', password: '', again: '' }
 
 // «Mi cuenta»: cada usuario cambia sus datos personales y su clave. El rol y la vigencia los maneja un administrador.
+// "Mi cuenta": datos personales del usuario, cambio de clave y verificación en dos pasos.
 export default function Profile({ onClose, onSaved }) {
   const [form, setForm] = useState(null)
   const [pw, setPw] = useState(EMPTY)

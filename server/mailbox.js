@@ -6,24 +6,35 @@ import { simpleParser } from 'mailparser'
 import { sendMail } from './smtp.js'
 import { MAX_ATTACHMENT } from './attachments.js'
 
+// Variables de entorno (.env).
 const env = process.env
+// Dirección de Microsoft Graph (cambiable solo para pruebas).
 export const GRAPH = (env.MAIL_GRAPH_URL || 'https://graph.microsoft.com/v1.0').replace(/\/$/, '')
+// Servidor de inicio de sesión de Microsoft.
 const LOGIN = (env.MAIL_LOGIN_URL || 'https://login.microsoftonline.com').replace(/\/$/, '')
+// Permisos que se piden a Microsoft: leer y enviar correo.
 export const MS_SCOPES = 'offline_access User.Read Mail.ReadWrite Mail.Send'
 // Los servidores de Google son fijos; solo el modo demo permite apuntar a un servidor de prueba.
+// Solo en modo demo se puede apuntar a servidores de prueba.
 const test = env.DB_DRIVER === 'pglite'
+// Servidor IMAP de Google (fijo).
 const IMAP = { host: (test && env.MAIL_IMAP_HOST) || 'imap.gmail.com', port: (test && Number(env.MAIL_IMAP_PORT)) || 993, secure: !(test && env.MAIL_IMAP_HOST) }
+// Máximo de adjuntos por correo.
 const MAX_FILES = 10
+// Tamaño máximo de un correo completo.
 const MAX_MESSAGE = 35 * 1024 * 1024
 
 // Las imágenes pequeñas pegadas en el cuerpo son casi siempre logos de firma.
+// Qué adjuntos se guardan (descarta logos de firma y archivos demasiado grandes).
 const wanted = a => a.size > 0 && a.size <= MAX_ATTACHMENT && !(a.inline && a.size < 20 * 1024)
 
+// Llamada al servidor de inicio de sesión de Microsoft.
 export async function microsoftPost(tenant, endpoint, params) {
   const res = await fetch(`${LOGIN}/${tenant}/oauth2/v2.0/${endpoint}`, { method: 'POST', signal: AbortSignal.timeout(15_000), body: new URLSearchParams(params) })
   return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) }
 }
 
+// Llamada autenticada a Microsoft Graph.
 export async function graphCall(token, path, options = {}) {
   const res = await fetch(GRAPH + path, {
     ...options, signal: AbortSignal.timeout(30_000),
@@ -34,6 +45,7 @@ export async function graphCall(token, path, options = {}) {
 }
 
 // base: '/me' (cuenta que inició sesión) o '/users/<buzón>' (aplicación registrada con secreto, en .env).
+// Buzón de Microsoft: leer, marcar leído, adjuntos y enviar.
 export function microsoftBox(getToken, base) {
   const graph = async (path, options) => graphCall(await getToken(), path, options)
   return {
@@ -59,8 +71,10 @@ export function microsoftBox(getToken, base) {
   }
 }
 
+// Traduce errores de IMAP a mensajes comprensibles.
 const imapError = e => new Error(e.authenticationFailed ? 'Google rechazó la cuenta o la clave de aplicación' : 'No se pudo conectar con Gmail: ' + (e.responseText || e.code || e.message))
 
+// Abre una conexión IMAP con Google.
 async function imapOpen(user, pass) {
   const client = new ImapFlow({ ...IMAP, auth: { user, pass }, logger: false, socketTimeout: 60_000 })
   client.on('error', () => {}) // el error llega por la operación en curso
@@ -68,11 +82,13 @@ async function imapOpen(user, pass) {
   return client
 }
 
+// Comprueba usuario y clave de aplicación de Google.
 export async function testGoogle(user, pass) {
   const client = await imapOpen(user, pass)
   await client.logout().catch(() => {})
 }
 
+// Buzón de Google: misma interfaz que microsoftBox pero con IMAP y SMTP.
 export function googleBox(user, pass) {
   let client = null, lock = null
   const header = (parsed, name) => parsed.headerLines.filter(h => h.key === name).map(h => ({ name, value: h.line.slice(h.line.indexOf(':') + 1).trim() }))

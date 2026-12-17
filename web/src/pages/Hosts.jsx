@@ -4,6 +4,7 @@ import Crud from '../Crud.jsx'
 import { useData } from '../ui.jsx'
 
 // Tabla de hosts en pestañas: primero los que no tienen VLAN y luego una por cada VLAN.
+// Redes → Hosts: equipos monitoreados por ping y sus VLAN (usa el CRUD genérico).
 export default function Hosts({ tab, entities, user }) {
   const [vlans] = useData('/vlans')
   const [hosts, reload] = useData('/hosts')

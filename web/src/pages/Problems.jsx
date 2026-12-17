@@ -4,6 +4,7 @@ import { api } from '../api.js'
 import { Table, useData } from '../ui.jsx'
 
 // Hosts monitoreados que hoy no responden al ping (se actualiza solo cada 15 s).
+// Redes → Problemas: los hosts que hoy no responden, con desde cuándo y qué equipo son.
 export default function Problems() {
   const [hosts] = useData('/hosts')
   const [status, setStatus] = useState({ hosts: {}, at: null })

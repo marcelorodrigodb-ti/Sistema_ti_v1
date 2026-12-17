@@ -6,12 +6,17 @@ import { q } from './db.js'
 import { allow, fail } from './auth.js'
 import { audit } from './audit.js'
 
+// Carpeta de los archivos subidos.
 const UPLOADS = path.resolve(process.env.DB_DRIVER === 'pglite' ? 'storage/demo-files' : 'storage/files')
+// Categorías posibles de un documento.
 export const DOC_CATEGORIES = { factura: 'Factura', garantia: 'Garantía', contrato: 'Contrato', manual: 'Manual', otro: 'Otro' }
+// Tamaño máximo por documento (20 MB).
 const MAX = 20 * 1048576
+// Valida que el valor sea un entero positivo.
 const whole = (v, label) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw fail(400, `${label} inválido`); return n }
 
 // Solo formatos de oficina y de imagen, reconocidos por su contenido y no por la extensión.
+// Reconoce el tipo de archivo por su contenido (PDF, PNG, JPG, Office) y no por su extensión.
 function sniff(buf) {
   const head = buf.subarray(0, 8)
   if (head.subarray(0, 4).toString('latin1') === '%PDF') return 'pdf'
@@ -22,9 +27,11 @@ function sniff(buf) {
   return null
 }
 
+// Rutas de la libreta documental. Ver: admin, TI y RR.HH.; subir y borrar: admin y TI.
 export function documentRoutes(app) {
   const view = allow('admin', 'ti', 'rrhh'), edit = allow('admin', 'ti')
 
+  // Lista documentos (filtros por equipo y categoría).
   app.get('/api/documents', view, async (req, res, next) => {
     try {
       const own = await q(`select d.id, d.title, d.category, d.file_name, d.size, d.expires_at, d.created_at, d.uploaded_by, 'file' as source,
@@ -37,6 +44,7 @@ export function documentRoutes(app) {
     } catch (e) { next(e) }
   })
 
+  // Sube un documento: valida tamaño y tipo real, lo guarda con nombre aleatorio y lo audita.
   app.post('/api/documents', edit, async (req, res, next) => {
     let stored
     try {
@@ -68,6 +76,7 @@ export function documentRoutes(app) {
     } catch (e) { if (stored) fs.rmSync(path.join(UPLOADS, stored), { force: true }); next(e) }
   })
 
+  // Descarga un documento (siempre como archivo adjunto, nunca se ejecuta en el navegador).
   app.get('/api/documents/:id', view, async (req, res, next) => {
     try {
       const [d] = await q('select * from documents where id = $1 and company_id = $2', [whole(req.params.id, 'Documento'), req.company])
@@ -78,6 +87,7 @@ export function documentRoutes(app) {
     } catch (e) { next(e) }
   })
 
+  // Elimina el documento y su archivo del disco.
   app.delete('/api/documents/:id', edit, async (req, res, next) => {
     try {
       const [d] = await q('delete from documents where id = $1 and company_id = $2 returning *', [whole(req.params.id, 'Documento'), req.company])

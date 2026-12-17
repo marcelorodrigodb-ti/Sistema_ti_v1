@@ -1434,3 +1434,44 @@ input[type=color] { width: 46px; height: 34px; padding: 2px; cursor: pointer; }
   .pgroup + .pgroup { padding-top: 10px; border-top: 1px solid #334155; }
 }
 .switch header .sw-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+
+/* Switches: todos los puertos del mismo tamaño; lo que cambia con la cantidad es la separacion.
+   Los SFP son mas anchos y bajos, con la ranura de modulo dibujada, para distinguirlos de un puerto de cobre. */
+@media (min-width: 901px) {
+  .faceplate.groups .ports { grid-auto-columns: minmax(38px, 48px); justify-content: space-between; width: 100%; gap: 8px 6px; }
+  .app .faceplate.groups button.port { width: 100%; max-width: 48px; justify-self: center; }
+  .faceplate.groups .pgroup.uplinks .ports { grid-auto-columns: 68px; }
+  .app .faceplate.groups button.port.sfp { width: 68px; max-width: none; height: 48px; aspect-ratio: auto; align-self: center; }
+  .faceplate.groups .port.sfp i { border-radius: 3px; background: #1e293b; border: 2px solid #64748b; box-shadow: inset 0 0 0 3px #0f172a, inset 0 -5px 0 0 #334155; }
+  .faceplate.groups .port.sfp.used i { background: #166534; border-color: #4ade80; box-shadow: inset 0 0 0 3px #052e16, inset 0 -5px 0 0 #22c55e, 0 0 8px #22c55e80; }
+  .faceplate.groups .port.sfp.trunk i { background: #5b21b6; border-color: #c4b5fd; box-shadow: inset 0 0 0 3px #2e1065, inset 0 -5px 0 0 #a78bfa, 0 0 8px #a78bfa80; }
+  .faceplate.groups .port.sfp span { left: 0; right: 0; bottom: 14px; text-align: center; font-size: 10px; letter-spacing: .02em; }
+  .faceplate.groups .port.sfp.used span, .faceplate.groups .port.sfp.trunk span { color: #f0fdf4; }
+  .faceplate.groups .port.sfp svg { display: none; }
+}
+
+/* Switches: vista de mapa (fichas que se arrastran y cables entre ellas) */
+.sw-views { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.app .sw-views button { min-height: 0; padding: 7px 14px; border: 0; border-radius: 0; background: none; color: var(--muted); font-weight: 500; box-shadow: none; }
+.app .sw-views button.on { background: var(--accent); color: #fff; }
+.swmap-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; }
+.swmap { overflow: auto; border: 1px solid var(--line); border-radius: 14px; max-height: calc(100vh - 330px); min-height: 420px; background-color: var(--surface);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 35%, transparent) 1px, transparent 1.5px); background-size: 22px 22px; }
+.swmap-in { position: relative; touch-action: pan-x pan-y; }
+.swmap-wires { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: visible; }
+.swmap-wires g { pointer-events: auto; cursor: pointer; }
+.swmap-wires .hit { stroke: transparent; stroke-width: 16; }
+.swmap-wires .wire { stroke-width: 3; stroke-linecap: round; opacity: .8; transition: stroke-width .15s, opacity .15s; }
+.swmap-wires .wire.temp { stroke: #facc15; stroke-dasharray: 6 5; opacity: 1; pointer-events: none; }
+.swmap-wires g.on .wire { stroke-width: 5; opacity: 1; }
+.swmap-wires .pill { fill: var(--surface); stroke: var(--line); }
+.swmap-wires .pilltext { fill: var(--text); font-size: 10.5px; font-weight: 600; pointer-events: none; }
+.swnode { position: absolute; z-index: 2; box-sizing: border-box; display: grid; align-content: space-between; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 4px 14px #0003; user-select: none; touch-action: none; }
+.swnode.can { cursor: grab; } .swnode.can:active { cursor: grabbing; }
+.swnode.target { border-color: #facc15; box-shadow: 0 0 0 3px #facc1555; }
+.swnode-head { display: flex; align-items: center; gap: 8px; min-width: 0; } .swnode-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swnode-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swnode-ports { display: flex; flex-wrap: wrap; gap: 2px; max-height: 24px; overflow: hidden; }
+.swnode-ports i { width: 7px; height: 7px; border-radius: 2px; background: #64748b66; } .swnode-ports i.sfp { width: 11px; }
+.swnode-ports i.used { background: #22c55e; } .swnode-ports i.trunk { background: #a855f7; }
+.app .swnode-link { position: absolute; right: -11px; top: 50%; width: 22px; height: 22px; margin-top: -11px; padding: 0; min-height: 0; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--surface); background: var(--accent); color: #fff; cursor: crosshair; touch-action: none; }

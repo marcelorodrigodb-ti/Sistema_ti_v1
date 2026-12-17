@@ -3,12 +3,17 @@ import { q, tx } from './db.js'
 import { fail } from './auth.js'
 import { audit } from './audit.js'
 
+// Nombre del módulo en la auditoría.
 const MODULE = 'Switches'
+// Velocidades admitidas para puertos de cobre y de fibra (SFP).
 const SPEEDS = ['100M', '1G', '2.5G', '10G']
 const SFP_SPEEDS = ['1G', '10G', '25G']
+// Tipos de equipo que se pueden conectar a un puerto.
 const KINDS = ['pc', 'servidor', 'impresora', 'ap', 'telefono', 'camara', 'router', 'otro']
 
+// Limpia un texto (largo máximo); vacío pasa a null.
 const text = (v, max) => String(v ?? '').trim().slice(0, max) || null
+// Valida un entero dentro de un rango.
 const whole = (v, min, max, label) => {
   const n = Number(v || 0)
   if (!Number.isInteger(n) || n < min || n > max) throw fail(400, `${label}: use un número entre ${min} y ${max}`)
@@ -18,6 +23,7 @@ const whole = (v, min, max, label) => {
 // Un puerto está ocupado si es origen o destino de un cable.
 const usedAt = 'select * from switch_conns where (switch_id = $1 and port = $2) or (peer_switch_id = $1 and peer_port = $2)'
 
+// Busca un switch de la empresa activa (404 si no existe).
 async function find(id, company, run = q) {
   const [s] = await run('select * from switches where id = $1 and company_id = $2', [Number(id) || 0, company])
   if (!s) throw fail(404, 'No existe')
@@ -25,7 +31,9 @@ async function find(id, company, run = q) {
 }
 // Grupos de puertos: {count, kind: 'rj45'|'sfp', speed, poe}. Los puertos se numeran seguidos, grupo por grupo.
 // Un switch anterior a las filas se convierte con la misma numeración (PoE primero, de a 12 por fila, y los SFP al final).
+// Parte una cantidad en grupos de un tamaño máximo.
 const chunks = (n, size) => Array.from({ length: Math.ceil(n / size) }, (_, i) => Math.min(size, n - i * size))
+// Grupos de puertos del switch (los antiguos sin grupos se convierten con la misma numeración).
 function rowsOf(s) {
   if (Array.isArray(s.layout)) return s.layout
   const poe = Math.min(s.poe_ports, s.ports)
@@ -33,14 +41,18 @@ function rowsOf(s) {
     ...chunks(s.ports - poe, 12).map(count => ({ count, kind: 'rj45', speed: s.speed, poe: false })),
     ...chunks(s.sfp_ports, 12).map(count => ({ count, kind: 'sfp', speed: s.sfp_speed, poe: false }))]
 }
+// Lista de puertos numerados seguidos, con su nombre (1, 2... y SFP1, SFP2...).
 function expand(s) {
   const out = []; let rj = 0, sf = 0
   rowsOf(s).forEach((r, row) => { for (let i = 0; i < r.count; i++) out.push({ n: out.length + 1, row, sfp: r.kind === 'sfp', label: r.kind === 'sfp' ? `SFP${++sf}` : String(++rj) }) })
   return out
 }
+// Cantidad total de puertos.
 const total = s => expand(s).length
+// Nombre visible de un puerto a partir de su número.
 const portName = (s, n) => expand(s)[n - 1]?.label || String(n)
 
+// Valida los grupos de puertos recibidos (máximo 24 grupos y 96 puertos).
 function cleanRows(rows) {
   if (!Array.isArray(rows) || rows.length > 24) throw fail(400, 'Máximo 24 grupos de puertos')
   const out = rows.map(r => {
@@ -54,13 +66,16 @@ function cleanRows(rows) {
 }
 
 // Datos del equipo (sin puertos: esos se arman por filas).
+// Valida los datos del equipo (nombre, modelo, IP, ubicación, host).
 function clean(b) {
   const out = { name: text(b.name, 80), model: text(b.model, 120), ip: text(b.ip, 45), location: text(b.location, 120), host_id: Number(b.host_id) || null }
   if (!out.name) throw fail(400, 'Falta: Nombre')
   return out
 }
 
+// Rutas de Redes → Switches: equipos, grupos de puertos, posición en el mapa y conexiones.
 export function switchRoutes(app, IT, wrap) {
+  // Todos los switches de la empresa con sus conexiones.
   app.get('/api/switches', IT, wrap(async (req, res) => res.json({
     switches: (await q('select * from switches where company_id = $1 order by lower(name)', [req.company])).map(s => ({ ...s, layout: rowsOf(s) })),
     links: await q('select * from switch_conns where company_id = $1 order by switch_id, port', [req.company])
@@ -79,8 +94,19 @@ export function switchRoutes(app, IT, wrap) {
     await audit(req, before ? 'Modificó' : 'Creó', MODULE, row.name)
     res.json(row)
   })
+  // Crea un switch.
   app.post('/api/switches', IT, save)
+  // Modifica los datos de un switch.
   app.put('/api/switches/:id', IT, save)
+
+  // Posicion de cada switch en el mapa (arrastrar y soltar). Solo guarda coordenadas.
+  app.put('/api/switches/:id/pos', IT, wrap(async (req, res) => {
+    const s = await find(req.params.id, req.company)
+    const x = Number(req.body.x), y = Number(req.body.y)
+    if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 20000 || Math.abs(y) > 20000) throw fail(400, 'Posición inválida')
+    await q('update switches set map_x = $2, map_y = $3 where id = $1', [s.id, Math.round(x), Math.round(y)])
+    res.json({ ok: true })
+  }))
 
   // Grupos de puertos. Agregar al final y cambiar velocidad o PoE es libre; cambiar o quitar una fila
   // renumera lo que sigue, así que no se permite si hay cables desde ese punto en adelante.
@@ -104,6 +130,7 @@ export function switchRoutes(app, IT, wrap) {
     res.json(out)
   }))
 
+  // Elimina un switch y sus conexiones.
   app.delete('/api/switches/:id', IT, wrap(async (req, res) => {
     const s = await find(req.params.id, req.company)
     await q('delete from switches where id = $1', [s.id])
@@ -153,6 +180,7 @@ export function switchRoutes(app, IT, wrap) {
     res.json({ ok: true })
   }))
 
+  // Desconecta un puerto (el cable se borra para ambos extremos).
   app.delete('/api/switches/:id/ports/:port', IT, wrap(async (req, res) => {
     const s = await find(req.params.id, req.company)
     const port = whole(req.params.port, 1, total(s), 'Puerto')

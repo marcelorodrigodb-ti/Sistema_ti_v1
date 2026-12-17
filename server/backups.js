@@ -10,13 +10,19 @@ import { audit } from './audit.js'
 import { announceBackup } from './alerts.js'
 import { config as offsiteConfig, sendToServer, removeFromServer, offsiteRoutes } from './offsite.js'
 
+// execFile convertido a promesa: se usa para llamar a pg_dump y a tar.
 const exec = promisify(execFile)
+// Carpeta raíz del proyecto.
 export const ROOT = path.resolve(import.meta.dirname, '..')
+// Carpeta donde se guardan los respaldos (BACKUP_DIR; por defecto backups/sistema).
 export const DIR = path.resolve(process.env.BACKUP_DIR || path.join(ROOT, 'backups', 'sistema'))
+// Hora, retención y zona horaria por defecto (se cambian en la pantalla Respaldos).
 const HOUR = Math.min(23, Math.max(0, Number(process.env.BACKUP_HOUR ?? 6)))
 const KEEP_DAYS = Math.max(1, Number(process.env.BACKUP_KEEP_DAYS || 30))
 const TZ = process.env.APP_TZ || 'America/Santiago'
+// En modo demo no hay pg_dump ni respaldos automáticos.
 export const DEMO = process.env.DB_DRIVER === 'pglite'
+// Windows usa bsdtar para crear .zip; en otros sistemas sale .tar.gz.
 const WIN = process.platform === 'win32'
 // Adjuntos (actas firmadas, documentos, fotos): la misma carpeta que usan el resto de los módulos.
 export const UPLOADS = path.resolve(DEMO ? 'storage/demo-files' : 'storage/files')
@@ -24,6 +30,7 @@ export const UPLOADS = path.resolve(DEMO ? 'storage/demo-files' : 'storage/files
 // Qué entra en el respaldo del código: solo el código y la configuración de ejemplo, nunca secretos ni datos.
 export const CODE = ['server', 'web/src', 'web/public', 'web/index.html', 'scripts', 'instalador', 'instalar.bat', '.gitignore', '.gitattributes', 'CHANGELOG.md', 'package.json', 'package-lock.json', 'vite.config.js', 'README.md', '.env.example', 'LICENSE']
 
+// Fecha y hora local en partes (año, mes, día, hora...) para nombrar y programar respaldos.
 export const stamp = (date = new Date()) => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
     .formatToParts(date).map(x => [x.type, x.value]))
@@ -31,11 +38,14 @@ export const stamp = (date = new Date()) => {
 }
 
 // Frecuencia, hora y retención se cambian desde la pantalla Respaldos; mientras nadie lo haga rigen los valores de .env.
+// Frecuencias de respaldo automático elegibles.
 const FREQUENCIES = { 6: 'Cada 6 horas', 12: 'Cada 12 horas', 24: 'Todos los días', 48: 'Cada 2 días', 168: 'Una vez por semana' }
+// Lee la configuración guardada (frecuencia, hora y días de retención).
 async function settings() {
   const [s] = await q('select every_hours, hour, keep_days from backup_settings where id = 1')
   return s || { every_hours: 24, hour: HOUR, keep_days: KEEP_DAYS }
 }
+// Número de día de una fecha, para comparar días sin zonas horarias.
 const localDay = day => Date.parse(day + 'T00:00:00Z') / 86_400_000
 // ¿Toca un respaldo automático en el instante «now», si el último fue «last»?
 export function due(cfg, last, now = new Date()) {
@@ -47,7 +57,9 @@ export function due(cfg, last, now = new Date()) {
   }
   return t.hour >= cfg.hour && (!last || localDay(t.day) - localDay(stamp(new Date(last)).day) >= cfg.every_hours / 24)
 }
+// Fecha del último respaldo automático.
 const lastAuto = async () => (await q("select max(created_at) as at from system_backups where mode = 'auto'"))[0].at
+// Calcula cuándo toca el próximo respaldo automático.
 async function nextRun(cfg) {
   const last = await lastAuto(), now = Date.now()
   if (due(cfg, last, new Date(now))) return new Date(now).toISOString()
@@ -56,6 +68,7 @@ async function nextRun(cfg) {
   return null
 }
 
+// Busca el programa pg_dump (PGDUMP_PATH o la instalación de PostgreSQL).
 function pgDump() {
   if (process.env.PGDUMP_PATH) return process.env.PGDUMP_PATH
   if (!WIN) return 'pg_dump'
@@ -65,6 +78,7 @@ function pgDump() {
   return 'pg_dump'
 }
 
+// Vuelca la base de datos a un archivo .dump con pg_dump.
 export async function dumpDb(file) {
   if (DEMO && !process.env.PGDUMP_PATH) throw new Error('La base de la demo no se respalda con pg_dump')
   // Conexión por las variables PG* del entorno; la clave no pasa por la línea de comandos.
@@ -73,14 +87,18 @@ export async function dumpDb(file) {
 
 // bsdtar (Windows 10+) crea el .zip con -a; en Linux/macOS sale como .tar.gz.
 // «more» son argumentos extra de tar (otros -C con sus elementos); «gz» fuerza .tar.gz aunque sea Windows.
+// Comprime carpetas o archivos con tar.
 export const pack = (file, base, items, minutes, more = [], gz = false) => exec(WIN ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar',
   [WIN && !gz ? '-a' : '-z', '-cf', file, '-C', base, ...items, ...more], { timeout: minutes * 60_000, windowsHide: true })
+// Comprime el código (sin secretos) en un .zip.
 const zipCode = file => pack(file, ROOT, CODE.filter(p => fs.existsSync(path.join(ROOT, p))), 10)
+// Comprime los archivos subidos.
 async function zipUploads(file) {
   fs.mkdirSync(UPLOADS, { recursive: true }) // sin adjuntos todavía: queda la carpeta vacía
   await pack(file, path.dirname(UPLOADS), [path.basename(UPLOADS)], 60)
 }
 // Envío al servidor externo (si está configurado). Con «solo servidor externo», la copia local se borra cuando todo llegó bien.
+// Envía los archivos al servidor externo si está configurado.
 async function toOffsite(names) {
   const c = await offsiteConfig()
   if (!c?.enabled || !names.length) return {}
@@ -90,11 +108,16 @@ async function toOffsite(names) {
     return { status: 'ok', only: c.dest === 'remote' }
   } catch (e) { return { status: 'error', error: e.message } }
 }
+// Nombres de las tres partes de un respaldo.
 const PARTS = { db: 'Base de datos', code: 'Código', files: 'Archivos subidos' }
 
+// Evita dos respaldos al mismo tiempo.
 let running = false
+// ¿Hay un respaldo en curso?
 export const backupRunning = () => running
+// Pausa o reanuda los respaldos (lo usa la restauración).
 export const holdBackups = on => { running = on }
+// Hace un respaldo completo: base, código y archivos; lo registra, lo envía fuera y aplica la retención.
 export async function runBackup(mode, username = null) {
   if (running) throw fail(409, 'Ya hay un respaldo en curso')
   running = true
@@ -126,13 +149,16 @@ export async function runBackup(mode, username = null) {
 
 // Los automáticos más antiguos que la retención se borran; los manuales se conservan hasta que alguien los elimine.
 // El último automático correcto nunca se borra, aunque ya haya vencido.
+// Borra los respaldos automáticos que superan la retención.
 async function retain() {
   const { keep_days } = await settings()
   const old = await q(`select * from system_backups where mode = 'auto' and created_at < now() - ($1 || ' days')::interval
     and id is distinct from (select id from system_backups where mode = 'auto' and status = 'ok' order by id desc limit 1)`, [String(keep_days)])
   for (const b of old) await discard(b)
 }
+// Nombres de los archivos de un respaldo.
 const fileNames = b => [b.db_file, b.code_file, b.files_file].filter(Boolean)
+// Borra del disco los archivos de un respaldo.
 const removeFiles = b => fileNames(b).forEach(f => fs.rmSync(path.join(DIR, path.basename(f)), { force: true }))
 // Quita un respaldo: sus archivos locales, su copia en el servidor externo (si la hay) y su fila.
 async function discard(b) {
@@ -142,6 +168,7 @@ async function discard(b) {
 }
 
 // Revisa cada minuto si ya toca (así un reinicio del servidor justo a la hora programada no pierde el respaldo).
+// Arranca el reloj que revisa cada minuto si toca un respaldo automático.
 export function startBackups() {
   if (DEMO) return
   const tick = async () => {
@@ -153,20 +180,24 @@ export function startBackups() {
   setTimeout(tick, 30_000).unref()
 }
 
+// Rutas de Respaldos (solo administradores).
 export function backupRoutes(app, wrap) {
   const ADMIN = allow('admin')
   offsiteRoutes(app, wrap)
+  // Lista de respaldos y su configuración.
   app.get('/api/system-backups', ADMIN, wrap(async (req, res) => {
     const rows = await q('select * from system_backups order by id desc limit 200')
     const bytes = rows.reduce((t, r) => t + Number(r.db_size || 0) + Number(r.code_size || 0) + Number(r.files_size || 0), 0)
     const cfg = await settings()
     res.json({ rows, bytes, running, ...cfg, next: await nextRun(cfg), frequencies: Object.entries(FREQUENCIES).map(([id, text]) => ({ id, text })), dir: DIR, demo: DEMO })
   }))
+  // Hace un respaldo manual ahora.
   app.post('/api/system-backups', ADMIN, wrap(async (req, res) => {
     const row = await runBackup('manual', req.user.username)
     await audit(req, 'Creó', 'Respaldos', `Respaldo manual #${row.id} (${row.status})`)
     res.json(row)
   }))
+  // Cambia frecuencia, hora y retención.
   app.put('/api/system-backups/settings', ADMIN, wrap(async (req, res) => {
     const every = Number(req.body?.every_hours), hour = Number(req.body?.hour), keep = Number(req.body?.keep_days)
     if (!FREQUENCIES[every]) throw fail(400, 'Frecuencia no válida')
@@ -181,6 +212,7 @@ export function backupRoutes(app, wrap) {
     if (changes.length) await audit(req, 'Modificó', 'Respaldos', 'Programación', changes)
     res.json({ ok: true })
   }))
+  // Descarga una parte del respaldo (base, código o archivos).
   app.get('/api/system-backups/:id/:kind', ADMIN, wrap(async (req, res) => {
     const [b] = await q('select * from system_backups where id = $1', [Number(req.params.id) || 0])
     const file = b && { db: b.db_file, code: b.code_file, files: b.files_file }[req.params.kind]
@@ -209,6 +241,7 @@ export function backupRoutes(app, wrap) {
     if (r.status !== 'ok') throw fail(502, r.error || 'No se pudo enviar')
     res.json({ ok: true })
   }))
+  // Elimina un respaldo (local y en el servidor externo).
   app.delete('/api/system-backups/:id', ADMIN, wrap(async (req, res) => {
     const [b] = await q('select * from system_backups where id = $1', [Number(req.params.id) || 0])
     if (!b) throw fail(404, 'No existe')

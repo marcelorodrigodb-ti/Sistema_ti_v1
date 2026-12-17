@@ -3,9 +3,12 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { Modal, Field, run } from '../ui.jsx'
 
+// Fecha y hora legible.
 const when = v => v ? new Date(v).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' }) : '—'
+// Proveedores de correo posibles.
 const PROVIDERS = { microsoft: 'Microsoft', google: 'Google', env: 'Configurado en .env' }
 
+// Ventana para conectar, probar, revisar y desconectar el buzón de tickets.
 export default function MailPanel({ onClose, onDone }) {
   const [st, setSt] = useState(null)
   const [busy, setBusy] = useState(false)

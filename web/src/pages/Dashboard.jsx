@@ -1,8 +1,10 @@
+// Panel principal: indicadores, columnas por estado y rankings, con cifras que cuentan hacia arriba al cargar.
 import React from 'react'
 import { Laptop, Clock, TriangleAlert, PackageOpen, ArrowRight } from 'lucide-react'
 import { Table, useData, fmtDate } from '../ui.jsx'
 
 // Los números del panel suben desde cero al abrir.
+// Número que sube animado hasta su valor.
 function CountUp({ value }) {
   const [n, setN] = React.useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches ? value : 0)
   React.useEffect(() => {
@@ -18,6 +20,7 @@ function CountUp({ value }) {
   return n
 }
 
+// Tarjeta de indicador (icono, cifra, nota y enlace a la pantalla relacionada).
 const Kpi = ({ tone, Icon, label, value, note, href }) =>
   <a className={'kpi ' + tone} href={href}>
     <span>{label}</span><b><CountUp value={Number(value)} /></b><small>{note}</small>
@@ -25,6 +28,7 @@ const Kpi = ({ tone, Icon, label, value, note, href }) =>
   </a>
 
 // Barras de una sola serie: el valor máximo va rotulado y el resto se lee al pasar el puntero.
+// Gráfico de columnas simple.
 function Columns({ data }) {
   const max = Math.max(...data.map(d => d.value))
   if (!max) return <p className="chart-empty">Sin datos para mostrar en este período.</p>
@@ -39,6 +43,7 @@ function Columns({ data }) {
     </div>)}</div>
 }
 
+// Lista ordenada con barras (por ejemplo, equipos por área).
 function Ranking({ data }) {
   if (!data.length) return <p className="chart-empty">Aún no hay consumos registrados esta semana.</p>
   const max = data[0].value
@@ -48,6 +53,7 @@ function Ranking({ data }) {
   </div>)}</div>
 }
 
+// Carga /api/dashboard y arma el panel según lo que el rol puede ver.
 export default function Dashboard({ user }) {
   const [d] = useData('/dashboard', null)
   if (!d) return null

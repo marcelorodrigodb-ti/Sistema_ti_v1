@@ -1,10 +1,15 @@
 // Catálogo de módulos CRUD: la API y la interfaz se generan a partir de esto.
+// Roles que pueden usar cada módulo.
 const IT = ['admin', 'ti']
 const HR = ['admin', 'ti', 'rrhh']
 const ALL = ['admin', 'ti', 'rrhh', 'jefe', 'usuario']
+// Atajo para describir un campo: nombre, etiqueta, tipo y extras.
 const f = (name, label, type = 'text', extra = {}) => ({ name, label, type, ...extra })
+// Campo que apunta a otro módulo (id).
 const ref = (name, label, to, extra) => f(name, label, 'ref', { to, ...extra })
+// Campo de lista fija de opciones.
 const sel = (name, label, options, extra) => f(name, label, 'select', { options, ...extra })
+// Marca de campo obligatorio.
 const req = { required: true }
 
 // Ruta de una categoría de tickets ("Red / Wifi / Oficina") sin límite de niveles. «a» es el alias de su tabla.
@@ -13,6 +18,7 @@ const CAT = (a, col, t = 'ticket_categories') => `(with recursive p as (select x
   union all select y.parent_id, y.name || ' / ' || p.path, y.id || p.ids, y.active and p.ok from ${t} y join p on y.id = p.parent_id) select ${col} from p where parent_id is null)`
 export const categoryPath = (a, t) => CAT(a, 'path', t), categoryIds = (a, t) => CAT(a, 'ids', t), categoryActive = (a, t) => CAT(a, 'ok', t)
 
+// Catálogo de módulos: para cada uno, quién lo lee, quién lo escribe y sus campos. La API (crud.js) y las pantallas (Crud.jsx) se generan a partir de esto.
 export const entities = {
   areas: { label: 'Áreas', read: HR, write: HR, fields: [
     f('name', 'Nombre', 'text', req), f('code', 'Código'), ref('parent_id', 'Área superior', 'areas'),
@@ -96,6 +102,7 @@ export const entities = {
 }
 
 // Texto con el que se muestra un registro cuando otro lo referencia.
+// Expresión SQL con la que se muestra un registro cuando otro lo referencia.
 export const display = {
   areas: "name || case when active then '' else ' (inactiva)' end", positions: "name || case when active then '' else ' (inactivo)' end", cost_centers: "code || ' - ' || name", people: "case when coalesce(last_names, '') <> '' then last_names || ', ' || first_names else name end",
   asset_types: 'name', brands: 'name', suppliers: 'name',

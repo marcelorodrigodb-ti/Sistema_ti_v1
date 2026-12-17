@@ -1,10 +1,13 @@
+// Carga de activos y stock: guía de proveedor, ingreso manual y stock inicial (con plantilla Excel).
 import React, { useState } from 'react'
 import { api } from '../api.js'
 import { Void, removeDoc } from './Operations.jsx'
 import { Page, Table, Modal, Field, Select, DateInput, useData, run, fmtDate } from '../ui.jsx'
 import { notify } from '../system.jsx'
 
+// Motivos de ingreso.
 const REASONS = ['Compra directa', 'Donación', 'Traspaso desde otra empresa', 'Reposición por garantía', 'Ajuste de inventario', 'Normalización de equipo', 'Otro']
+// Los tres tipos de ingreso y sus textos.
 const KINDS = {
   guia: { title: 'Guías de ingreso', button: 'Nueva guía', form: 'Nueva guía de ingreso', date: 'Fecha de la guía', number: 'N° de guía',
     help: 'Lo que llega de un proveedor con su guía de despacho.' },
@@ -13,9 +16,12 @@ const KINDS = {
   inicial: { title: 'Stock inicial', button: 'Cargar stock inicial', form: 'Carga de stock inicial', date: 'Fecha de corte', number: 'N° de carga',
     help: 'Lo que la empresa ya tenía al empezar a usar el sistema. Cada artículo se carga una sola vez.' }
 }
+// Fecha de hoy.
 const today = () => new Date().toLocaleDateString('en-CA')
+// Monto en pesos.
 const money = v => v == null ? '—' : '$' + Number(v).toLocaleString('es-CL')
 
+// Pantalla de ingreso: arma las líneas, valida y crea el ingreso con sus equipos.
 export default function Intake({ kind, admin }) {
   const def = KINDS[kind]
   const [rows, load] = useData('/guides?kind=' + kind)

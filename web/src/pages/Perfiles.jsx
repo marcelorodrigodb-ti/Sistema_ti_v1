@@ -4,9 +4,11 @@ import { api } from '../api.js'
 import { Page, Table, Modal, Field, run } from '../ui.jsx'
 import { confirmDialog, notify } from '../system.jsx'
 
+// Acciones que un perfil puede dar sobre cada menú: ver, crear y editar, eliminar o anular.
 const ACTIONS = [['v', 'Ver'], ['c', 'Crear y editar'], ['d', 'Eliminar o anular']]
 
 // Perfiles de acceso. Se asignan en Usuarios, en el campo «Rol».
+// Perfiles de acceso (solo administradores): una matriz menú x acción por perfil.
 export default function Perfiles() {
   const [data, setData] = useState({ modules: [], profiles: [] })
   const [form, setForm] = useState(null)

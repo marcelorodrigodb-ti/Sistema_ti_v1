@@ -1,9 +1,11 @@
+// Piezas de interfaz compartidas por todas las pantallas.
 import React, { useCallback, useEffect, useState } from 'react'
 import { api } from './api.js'
 import { notify, Select, DateInput } from './system.jsx'
 export { Select, DateInput }
 
 // Carga datos de la API; devuelve [datos, recargar].
+// Hook: carga una ruta de la API y devuelve [datos, recargar]. Los errores se muestran en un aviso.
 export function useData(path, initial = []) {
   const [data, setData] = useState(initial)
   const load = useCallback(() => api(path).then(setData).catch(e => notify(e.message)), [path])
@@ -11,10 +13,13 @@ export function useData(path, initial = []) {
   return [data, load]
 }
 
+// Ejecuta una acción y muestra el error en un aviso si falla (se usa en cada botón que escribe datos).
 export const run = async fn => { try { await fn() } catch (e) { await notify(e.message) } }
 
+// Fecha legible (dd-mm-aaaa) a partir de una fecha ISO.
 export const fmtDate = v => v ? new Date(v.length === 10 ? v + 'T00:00:00' : v).toLocaleDateString('es') : ''
 
+// Página estándar: título, acciones a la derecha y contenido.
 export function Page({ title, actions, children }) {
   return <>
     <header className="page"><h1>{title}</h1><div className="row">{actions}</div></header>
@@ -22,6 +27,7 @@ export function Page({ title, actions, children }) {
   </>
 }
 
+// Tabla simple con encabezados y filas; muestra un texto cuando no hay registros.
 export function Table({ head, rows, empty = 'Sin registros' }) {
   return <div className="card scroll"><table className="rt">
     <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
@@ -32,6 +38,7 @@ export function Table({ head, rows, empty = 'Sin registros' }) {
   </table></div>
 }
 
+// Ventana emergente con título y botón de cerrar.
 export function Modal({ title, onClose, children, wide }) {
   return <div className="overlay">
     <div className={'modal' + (wide ? ' wide' : '')}>
@@ -41,10 +48,12 @@ export function Modal({ title, onClose, children, wide }) {
   </div>
 }
 
+// Campo de formulario con su etiqueta.
 export const Field = ({ label, children, full }) =>
   <label className={full ? 'full' : ''}><span>{label}</span>{children}</label>
 
 // Mover la superficie arrastrando (con el dedo ya lo hace el navegador).
+// Arrastrar con el mouse para desplazar un contenedor grande (mapas y dibujos).
 export function pan(e) {
   if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('button, a')) return
   const box = e.currentTarget, x = e.clientX + box.scrollLeft, y = e.clientY + box.scrollTop

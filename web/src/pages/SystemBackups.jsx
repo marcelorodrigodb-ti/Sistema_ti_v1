@@ -7,10 +7,14 @@ import { api } from '../api.js'
 import { Page, Table, Field, Select, useData, run } from '../ui.jsx'
 import { confirmDialog, notify } from '../system.jsx'
 
+// Tamaño legible.
 const size = n => !n ? '—' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB'
+// Fecha y hora legible.
 const when = v => new Date(v).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' })
+// Estados de un respaldo y su etiqueta.
 const STATE = { ok: ['Correcto', 'tag disponible'], parcial: ['Parcial', 'tag sign'], error: ['Falló', 'tag baja'] }
 
+// Respaldos del sistema: hacer uno ahora, configurar frecuencia y retención, descargar partes, servidor externo y paquete de migración.
 export default function SystemBackups() {
   const [data, load] = useData('/system-backups')
   const [busy, setBusy] = useState(false)

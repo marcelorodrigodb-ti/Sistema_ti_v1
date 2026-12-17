@@ -6,24 +6,34 @@ import { Page, Table, Modal, Field, Select, useData, run } from '../ui.jsx'
 import { confirmDialog, notify } from '../system.jsx'
 import Attachments, { FileButton, uploadFiles, pasted } from './Attachments.jsx'
 
+// Primera letra en mayúscula.
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s
+// Fecha y hora legible.
 const when = v => v ? new Date(v).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' }) : ''
+// Convierte una lista a opciones de combo.
 const opts = list => list.map(v => ({ id: v, text: cap(v) }))
+// Color de cada estado.
 const STATUS = { nuevo: '#3b82f6', 'en proceso': '#f59e0b', pendiente: '#a855f7', resuelto: '#22c55e', cerrado: '#64748b' }
+// Color de cada prioridad.
 const PRIORITY = { baja: '#64748b', media: '#3b82f6', alta: '#f59e0b', critica: '#ef4444' }
+// Estados abiertos.
 const OPEN = ['nuevo', 'en proceso', 'pendiente']
 
 // Con un grupo elegido, solo se ofrecen sus integrantes como responsables.
+// Agentes que pueden atender un grupo.
 const agentsOf = (meta, group) => { const g = meta.groups.find(x => x.id === group); return (g ? meta.agents.filter(a => g.members.includes(a.id)) : meta.agents).map(a => ({ id: a.id, text: a.name })) }
 
+// Etiqueta de color para estado y prioridad.
 const Pill = ({ value, colors }) => <span className="hd-pill" style={{ '--c': colors[value] || '#64748b' }}>{cap(value)}</span>
 
 // Plazo del ticket: vence, vencido o resuelto a tiempo.
+// Plazo del ticket: cuánto falta o cuánto lleva vencido.
 function Due({ t }) {
   if (!OPEN.includes(t.status)) return <span className="muted">—</span>
   return <span className={t.overdue ? 'hd-late' : 'muted'}><Clock size={13} /> {t.overdue ? 'Vencido ' : 'Vence '}{when(t.due_at)}</span>
 }
 
+// Formulario de ticket nuevo (con adjuntos).
 function NewTicket({ meta, staff, onClose, onDone }) {
   const [people] = useData(staff ? '/people/options' : '/helpdesk/meta')
   const [assets] = useData(staff ? '/assets/options' : '/helpdesk/meta')
@@ -60,6 +70,7 @@ function NewTicket({ meta, staff, onClose, onDone }) {
   </Modal>
 }
 
+// Lista de tickets con filtros y búsqueda.
 function List({ user, meta, staff, reload, rows }) {
   const [view, setView] = useState('open')
   const [q, setQ] = useState(''), [priority, setPriority] = useState(''), [category, setCategory] = useState(''), [agent, setAgent] = useState(''), [group, setGroup] = useState('')
@@ -101,6 +112,7 @@ function List({ user, meta, staff, reload, rows }) {
 }
 
 // Una línea del hilo: respuesta, nota interna, solución o cambio.
+// Un mensaje del hilo del ticket.
 function Entry({ e, me }) {
   if (e.kind === 'creación') return <div className="hd-sys"><MessageSquare size={13} /> Ticket creado por <b>{e.author}</b> · {when(e.at)}</div>
   if (e.kind === 'cambio') {
@@ -114,6 +126,7 @@ function Entry({ e, me }) {
   </div>
 }
 
+// Ficha del ticket: hilo, respuestas, notas internas, cambios de estado y sugerencia de artículos.
 function Detail({ id, user, meta, staff, onChange }) {
   const [data, setData] = useState(null)
   const [internal, setInternal] = useState(false)
@@ -227,6 +240,7 @@ function Detail({ id, user, meta, staff, onChange }) {
   </div>
 }
 
+// Enrutador: lista o ficha según la dirección.
 export default function Tickets({ arg, user }) {
   const staff = ['admin', 'ti'].includes(user.role)
   const [meta, setMeta] = useState(null)

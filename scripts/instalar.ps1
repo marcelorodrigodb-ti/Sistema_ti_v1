@@ -1,5 +1,6 @@
 # Instalacion completa: ejecuta los pasos 1 a 6 en orden y se detiene si alguno falla.
 . "$PSScriptRoot\comun.ps1"
+# Orquesta los 6 pasos con sus propios scripts; si uno falla se detiene y no sigue.
 try {
     Exigir-Administrador
     foreach ($paso in 'verificar', 'base-datos', 'dependencias', 'certificado', 'firewall', 'instalar-servicio') {

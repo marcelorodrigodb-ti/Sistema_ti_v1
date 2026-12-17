@@ -1,5 +1,11 @@
 # Cambios
 
+## 2.2.0
+- **Código comentado:** todo el servidor, la interfaz y los scripts llevan comentarios en español que explican qué hace cada pieza (solo comentarios; el programa compilado es idéntico).
+- **Documentación nueva:** `INSTALACION.md` (instalación mínima), `docs/FLUJOS_DE_TRABAJO.md` (cómo se usa) y `docs/FLUJOS_DE_CODIGO.md` (cómo está hecho).
+- **Switches:** vista de mapa para mover los equipos y conectarlos arrastrando; puertos del mismo tamaño y SFP con forma propia; cables que siguen a los puertos aun con zoom del navegador.
+- El puerto 3501 atiende HTTP y HTTPS a la vez (`HTTP_PLAIN=0` deja solo HTTPS).
+
 ## 2.1.0
 - Se sincroniza con la versión en producción: tickets con mesa de ayuda y adjuntos, correo (Microsoft 365 y buzones IMAP), segundo factor, respaldos a otro servidor (FTP/SFTP), certificados con renovación automática, paquete de migración a otro servidor y mejoras de pantalla.
 - **Switches:** el frontal de puertos se ajusta al ancho de la pantalla (notebook, ventana angosta): los grupos pasan a otra línea en vez de aplastarse.

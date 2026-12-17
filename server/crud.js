@@ -1,3 +1,6 @@
+// CRUD genérico: un solo conjunto de rutas (/api/:entity) atiende todos los módulos descritos en entities.js.
+// Aquí se validan los datos según los campos de cada módulo, se aplican las reglas propias de algunos módulos
+// (personas, proveedores, equipos...), se limita lo que ve cada rol y se deja auditoría de cada cambio.
 import express from 'express'
 import { q } from './db.js'
 import { fail } from './auth.js'
@@ -6,15 +9,19 @@ import { audit, auditRow } from './audit.js'
 import { revoke } from './auth.js'
 import { cleanAccessories } from './accessories.js'
 
+// Router de Express montado en /api (después del middleware de sesión).
 export const crud = express.Router()
+// Admin y TI ven y editan todo; los demás roles quedan limitados por scope().
 const isStaff = u => ['admin', 'ti'].includes(u.role)
 
 // Personas de las áreas (y subáreas) que dirige un jefe.
+// Consulta recursiva: las personas de las áreas (y subáreas) que dirige un jefe.
 export const teamSql = `with recursive t as (
   select id from areas where manager_id = $2 and company_id = $1
   union select a.id from areas a join t on a.parent_id = t.id)
   select id from people where company_id = $1 and (area_id in (select id from t) or id = $2)`
 
+// Comprueba que el id referenciado exista y sea de la misma empresa (evita enlazar datos de otra empresa).
 export async function checkRef(table, id, company, label, run = q) {
   if (id == null) return
   const [row] = await run(`select 1 from ${table} where id = $1 and company_id = $2`, [id, company])
@@ -22,6 +29,7 @@ export async function checkRef(table, id, company, label, run = q) {
 }
 
 // Datos pedidos por un tipo de equipo, en orden.
+// Valida el formulario de datos que pide un tipo de equipo (lista, texto, obligatorio...).
 async function cleanForm(value, company, run) {
   if (!Array.isArray(value) || value.length > 60) throw fail(400, 'Formulario inválido')
   const out = []
@@ -43,6 +51,7 @@ async function cleanForm(value, company, run) {
 }
 
 // Datos del equipo: { id de lista: id de opción } o { clave del dato: valor escrito }.
+// Valida las características de un equipo contra las listas y datos de su tipo.
 async function cleanAttrs(value, company, run) {
   const out = {}
   for (const [list, option] of Object.entries(value)) {
@@ -58,6 +67,7 @@ async function cleanAttrs(value, company, run) {
   return out
 }
 
+// Exige las características que el tipo de equipo marca como obligatorias.
 async function requireAttrs(typeId, attrs, company) {
   const [type] = await q('select form from asset_types where id = $1 and company_id = $2', [typeId, company])
   for (const item of type?.form || []) {
@@ -67,6 +77,7 @@ async function requireAttrs(typeId, attrs, company) {
   }
 }
 
+// Toma del cuerpo de la petición solo los campos del módulo, los convierte al tipo correcto y rechaza lo inválido.
 async function clean(def, body, req, run = q) {
   const out = {}
   for (const f of def.fields) {
@@ -96,6 +107,7 @@ async function clean(def, body, req, run = q) {
   return out
 }
 
+// Busca la definición del módulo pedido en la URL y comprueba que el rol pueda leerlo o escribirlo.
 function def(req) {
   const d = Object.hasOwn(entities, req.params.entity) && entities[req.params.entity]
   if (!d) throw fail(404, 'Módulo no existe')
@@ -105,13 +117,17 @@ function def(req) {
 }
 
 // Restricciones de filas según el rol.
+// Punto único donde limitar las filas visibles según el rol. Hoy devuelve '' (sin restricción) porque el acceso por rol
+// ya se decide en def() con los permisos de entities.js; se deja aquí para agregar filtros por fila sin tocar las rutas.
 function scope(entity, user) {
   if (isStaff(user)) return ''
   return ''
 }
 
+// Envuelve un manejador async para que sus errores lleguen al manejador general de errores.
 const wrap = fn => (req, res, next) => fn(req, res).catch(next)
 
+// Lista los registros del módulo (ya filtrados por empresa y por el alcance del rol).
 crud.get('/:entity', wrap(async (req, res) => {
   def(req)
   const t = req.params.entity
@@ -126,6 +142,7 @@ crud.get('/:entity', wrap(async (req, res) => {
 }))
 
 // id -> texto, para los combos y columnas de referencia.
+// Lista corta id -> texto para combos y columnas que referencian este módulo.
 crud.get('/:entity/options', wrap(async (req, res) => {
   const t = req.params.entity
   if (!Object.hasOwn(display, t)) throw fail(404, 'Sin opciones')
@@ -140,6 +157,7 @@ crud.get('/:entity/options', wrap(async (req, res) => {
 }))
 
 // RUT chileno: valida el dígito verificador y lo deja como 12.345.678-5.
+// Valida un RUT chileno (dígito verificador) y lo devuelve con formato 12.345.678-5.
 export function formatRut(value) {
   const raw = value.replace(/[.\s-]/g, '').toUpperCase()
   if (raw === 'PENDIENTE') return null
@@ -151,6 +169,7 @@ export function formatRut(value) {
   return body.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + '-' + raw.slice(-1)
 }
 
+// Reglas de personas: RUT válido y único, fechas coherentes, nombre completo y estado de vinculación.
 async function preparePerson(data, req, before) {
   if (data.doc) data.doc = formatRut(data.doc)
   if (data.doc) {
@@ -170,6 +189,7 @@ async function preparePerson(data, req, before) {
 }
 
 // El RUT identifica al proveedor: validado y sin repetir. El ID interno es libre, para cruzar con otros sistemas.
+// Reglas de proveedores: RUT válido y sin repetir.
 async function prepareSupplier(data, req, before) {
   if (data.rut) data.rut = formatRut(data.rut)
   if (before && 'rut' in data && !data.rut) throw fail(400, 'Falta: RUT')
@@ -181,6 +201,7 @@ async function prepareSupplier(data, req, before) {
 }
 
 // Marca, modelo y ubicación se copian del mantenedor para que actas y etiquetas los lean directo.
+// Copia marca, modelo y ubicación desde los mantenedores para que actas y etiquetas los lean directo.
 async function prepareAsset(data, run) {
   if (data.model_id) {
     const [m] = await run('select m.name, m.specs, b.name as brand from models m join brands b on b.id = m.brand_id where m.id = $1', [data.model_id])
@@ -190,6 +211,7 @@ async function prepareAsset(data, run) {
   if (data.location_id) data.location = (await run(`select ${display.locations} as name from locations where id = $1`, [data.location_id]))[0].name
 }
 
+// Preparación previa a crear un registro según su módulo (personas, proveedores, equipos).
 async function beforeCreate(entity, data, req, run) {
   if (entity === 'people') await preparePerson(data, req)
   if (entity === 'suppliers') await prepareSupplier(data, req)
@@ -213,11 +235,13 @@ async function beforeCreate(entity, data, req, run) {
   }
 }
 
+// Agrega un movimiento al historial de trazabilidad de un equipo.
 export async function addEvent(run, req, assetId, kind, detail, personId = null) {
   await run('insert into asset_events(company_id, asset_id, kind, detail, person_id, username) values ($1,$2,$3,$4,$5,$6)',
     [req.company, assetId, kind, detail, personId, req.user.username])
 }
 
+// Crea un registro validando, auditando y (en equipos) dejando el evento de alta.
 export async function createRow(entity, body, req, run = q) {
   const d = entities[entity]
   const data = await clean(d, body, req, run)
@@ -230,6 +254,7 @@ export async function createRow(entity, body, req, run = q) {
   return row
 }
 
+// Crea un registro del módulo.
 crud.post('/:entity', wrap(async (req, res) => {
   // Un equipo solo entra al inventario con un ingreso, para que quede constancia de su origen.
   if (req.params.entity === 'assets') throw fail(400, 'Los equipos se ingresan desde Carga de activos y stock')
@@ -240,6 +265,7 @@ crud.post('/:entity', wrap(async (req, res) => {
   res.json(row)
 }))
 
+// Modifica un registro: valida, impide ciclos en jerarquías, aplica las reglas del módulo y audita el antes y el después.
 crud.put('/:entity/:id', wrap(async (req, res) => {
   const d = def(req)
   const t = req.params.entity
@@ -289,6 +315,7 @@ crud.put('/:entity/:id', wrap(async (req, res) => {
 }))
 
 // Quien se desvincula pierde el acceso al sistema. Nunca el propio usuario ni el último administrador.
+// Al desvincular a una persona se desactivan sus usuarios (nunca el propio ni el último administrador).
 async function offboard(person, req) {
   const accounts = await q(`update users u set active = false where u.person_id = $1 and u.active and u.id <> $2
       and (u.role <> 'admin' or exists (select 1 from users x where x.role = 'admin' and x.active and x.id <> u.id and x.person_id is distinct from $1))
@@ -300,6 +327,7 @@ async function offboard(person, req) {
 }
 
 // Lo que ya tiene historia no se borra: se perdería quién recibió qué.
+// Qué registros no se pueden borrar porque ya tienen historia (quién recibió qué).
 const HISTORY = {
   areas: ["select 1 from assets where owner_area_id = $1 and status = 'asignado'", 'El área tiene equipos asignados: genere primero las devoluciones'],
   assets: ["select 1 from asset_events where asset_id = $1 and kind in ('entrega', 'devolucion', 'renovacion', 'anulación')", 'El equipo tiene actas: márquelo como «baja» en vez de eliminarlo'],
@@ -307,11 +335,13 @@ const HISTORY = {
   people: [`select 1 from actas where person_id = $1 union all select 1 from stock_moves where person_id = $1
     union all select 1 from users where person_id = $1`, 'La persona tiene historial o un usuario: márquela como «desvinculado»']
 }
+// Lanza error si el registro tiene historia asociada.
 async function keepHistory(entity, id) {
   const [sql, message] = HISTORY[entity] || []
   if (sql && (await q(sql, [id])).length) throw fail(400, message)
 }
 
+// Elimina un registro (si no tiene historia) y audita la eliminación.
 crud.delete('/:entity/:id', wrap(async (req, res) => {
   def(req)
   const t = req.params.entity

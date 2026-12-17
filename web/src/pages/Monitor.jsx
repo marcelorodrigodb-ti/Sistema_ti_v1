@@ -3,13 +3,20 @@ import { CalendarDays, TriangleAlert } from 'lucide-react'
 import { Table, fmtDate } from '../ui.jsx'
 import { Filters, usePaged } from './Auditoria.jsx'
 
+// Fecha y hora legible.
 const when = v => new Date(v).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'medium' })
+// Guion cuando no hay dato.
 const dash = v => v || '—'
+// Campos de búsqueda.
 const FIELDS = [['name', 'Nombre'], ['device', 'Dispositivo']]
+// Respuesta vacía mientras se carga.
 const EMPTY = { rows: [], options: {} }
+// Columnas que identifican al equipo.
 const HEAD = ['Dispositivo', 'Marca', 'Modelo', 'Nombre', 'IP']
+// Celdas que identifican al equipo de una fila.
 const who = r => [dash(r.device), dash(r.brand), dash(r.model), r.name, r.ip]
 
+// Resumen diario de disponibilidad por host.
 function Daily() {
   const [d, apply, pager] = usePaged('/monitor/daily', EMPTY)
   return <>
@@ -27,6 +34,7 @@ function Daily() {
   </>
 }
 
+// Registro de fallas.
 function Errors() {
   const [d, apply, pager] = usePaged('/monitor/errors', EMPTY)
   return <>
@@ -38,6 +46,7 @@ function Errors() {
   </>
 }
 
+// Monitoreo con sus dos pestañas.
 export default function Monitor({ tab }) {
   const current = tab === 'errores' ? 'errores' : 'diario'
   return <div className="container">

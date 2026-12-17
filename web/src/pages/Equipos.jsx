@@ -1,3 +1,4 @@
+// Mantenedor "Equipamiento TI": agrupa los submenús (tipos, marcas y modelos, listas, formularios...).
 import React from 'react'
 import { Shapes, Tag, MapPin, Truck, ListChecks, Cable, Wallet, Building2, FileSignature } from 'lucide-react'
 import Crud from '../Crud.jsx'
@@ -9,6 +10,7 @@ import { Companies } from './Admin.jsx'
 import ActaTexts from './ActaTexts.jsx'
 
 // Grupos de mantenedores en pestañas: [ruta, nombre, icono, botón nuevo, roles (si no son todos los que entran)].
+// Pestañas del mantenedor y lo que muestra cada una.
 const GROUPS = {
   equipos: ['Equipamiento TI', 'Catálogos que describen los equipos.', [
     ['asset_types', 'Formularios', Shapes], ['lists', 'Listas', ListChecks], ['brands', 'Marcas y modelos', Tag],
@@ -19,6 +21,7 @@ const GROUPS = {
     ['companies', 'Empresas', Building2, null, ['admin']], ['locations', 'Ubicaciones', MapPin, 'Nueva ubicación'], ['acta_texts', 'Textos de actas', FileSignature, null, ['admin']]]]
 }
 
+// Pantalla del grupo con sus pestañas.
 export default function Equipos({ group, tab, entities, user, companies, reload }) {
   const [title, subtitle, all] = GROUPS[group]
   const tabs = all.filter(t => !t[4] || t[4].includes(user.role))

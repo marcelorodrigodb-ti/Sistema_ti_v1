@@ -11,13 +11,20 @@ import { allow, fail, confirmPassword } from './auth.js'
 import { audit } from './audit.js'
 import { DIR, ROOT, CODE, UPLOADS, DEMO, stamp, dumpDb, pack, backupRunning, holdBackups } from './backups.js'
 
+// Carpeta donde se dejan los paquetes de migración.
 const OUT = path.join(DIR, 'migracion')
+// Scripts de instalación que viajan dentro del paquete.
 const ASSETS = path.join(import.meta.dirname, 'migracion')
+// Llave que descifra las cuentas guardadas (viaja cifrada en el paquete).
 const KEY_FILE = path.resolve(DEMO ? 'storage/demo-secret.key' : 'storage/secret.key')
+// Windows o no (cambia cómo se comprime).
 const WIN = process.platform === 'win32'
+// Marca que identifica un archivo de paquete.
 const MAGIC = 'STIMIG01'
+// Paquete que se está creando ahora (paso actual y desde cuándo).
 let job = null // { step, since } mientras se está creando uno
 
+// Cifra el archivo con AES-256-GCM y la frase de contraseña elegida.
 async function encrypt(src, dst, pass) {
   const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12)
   const header = Buffer.concat([Buffer.from(MAGIC), salt, iv])
@@ -29,6 +36,7 @@ async function encrypt(src, dst, pass) {
   fs.appendFileSync(dst, c.getAuthTag())
 }
 
+// Arma el paquete: respaldo de la base, código, archivos, configuración y llave; lo comprime y lo cifra.
 async function build(id, pass) {
   const { name } = stamp()
   const work = fs.mkdtempSync(path.join(DIR, '.migracion-'))
@@ -75,13 +83,16 @@ async function build(id, pass) {
   }
 }
 
+// Rutas del paquete de migración (solo administradores).
 export function migrationRoutes(app, wrap) {
   const ADMIN = allow('admin')
   const list = async () => {
     if (!job) await q("update migration_packages set status = 'error', error = 'Se interrumpió (el servidor se reinició)' where status = 'creando'")
     return q('select id, created_at, username, file, size, status, error from migration_packages order by id desc limit 30')
   }
+  // Lista de paquetes y estado del que se está creando.
   app.get('/api/migration', ADMIN, wrap(async (req, res) => res.json({ packages: await list(), job, demo: DEMO })))
+  // Crea un paquete nuevo (pide la clave del administrador y una frase de contraseña).
   app.post('/api/migration', ADMIN, wrap(async (req, res) => {
     await confirmPassword(req.user.id, req.body?.admin_password)
     const pass = typeof req.body?.passphrase === 'string' ? req.body.passphrase : ''
@@ -97,6 +108,7 @@ export function migrationRoutes(app, wrap) {
     build(row.id, pass).catch(e => console.error('Paquete de migración:', e.message)) // sigue en segundo plano; se consulta con GET
     res.status(202).json({ ok: true, id: row.id })
   }))
+  // Descarga el paquete.
   app.get('/api/migration/:id/download', ADMIN, wrap(async (req, res) => {
     const [p] = await q("select * from migration_packages where id = $1 and status = 'ok'", [Number(req.params.id) || 0])
     const target = p && path.join(OUT, path.basename(p.file))
@@ -105,6 +117,7 @@ export function migrationRoutes(app, wrap) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.download(target, p.file)
   }))
+  // Elimina el paquete.
   app.delete('/api/migration/:id', ADMIN, wrap(async (req, res) => {
     const [p] = await q('select * from migration_packages where id = $1', [Number(req.params.id) || 0])
     if (!p) throw fail(404, 'No existe')

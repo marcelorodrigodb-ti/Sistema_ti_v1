@@ -1,5 +1,6 @@
 # Mantiene el servidor en marcha: lo inicia y, si se cae (o la base aun no responde), lo reintenta.
 # Lo ejecuta la tarea programada "Sistema TI" que crea instalar-servicio.ps1.
+# Carpeta del sistema (un nivel sobre scripts).
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 $node = Join-Path $env:ProgramFiles 'nodejs\node.exe'

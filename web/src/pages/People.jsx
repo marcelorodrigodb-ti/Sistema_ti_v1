@@ -2,9 +2,11 @@ import React, { useState } from 'react'
 import { Building2, UserRound } from 'lucide-react'
 import { Page, Table, useData, fmtDate, pan } from '../ui.jsx'
 
+// Texto "código marca modelo" de un equipo.
 const equipment = a => [a.code, a.brand, a.model].filter(Boolean).join(' ')
 
 // Junta lo de cada persona en su área y suma los equipos del área que nadie tiene.
+// Agrupa personas (y equipos) por su área, con las que no tienen área al final.
 function byArea(people, loose) {
   const areas = new Map()
   const get = (name, manager) => {
@@ -26,6 +28,7 @@ function byArea(people, loose) {
   return [...areas.values()].sort((x, y) => x.name.localeCompare(y.name, 'es'))
 }
 
+// "Áreas y personas": qué tiene cada persona y cada área (equipos e insumos), según el rol.
 export function Holdings({ tab, role }) {
   const current = tab === 'areas' ? 'areas' : 'personas'
   const [rows] = useData('/holdings')
@@ -59,6 +62,7 @@ export function Holdings({ tab, role }) {
   </Page>
 }
 
+// Organigrama de áreas y personas.
 export function Org() {
   const [d] = useData('/org', null)
   const [mode, setMode] = useState('areas')

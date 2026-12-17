@@ -5,6 +5,7 @@ import { Field, run } from '../ui.jsx'
 import { notify } from '../system.jsx'
 
 // Verificación en dos pasos con Telegram: vincular el chat (se le escribe un código al bot) y activarla con la clave.
+// Activar o desactivar la verificación en dos pasos con Telegram: vincular el chat y confirmar.
 export default function TwoFactor({ onChange }) {
   const [st, setSt] = useState(null)
   const [link, setLink] = useState(null)

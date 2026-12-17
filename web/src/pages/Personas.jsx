@@ -3,10 +3,13 @@ import { Network, Briefcase, Users, User, Plus, Pencil, Building2 } from 'lucide
 import Crud from '../Crud.jsx'
 import { useData, Select, pan } from '../ui.jsx'
 
+// Pestañas: áreas, cargos y personas.
 const TABS = [['areas', 'Áreas', Network], ['positions', 'Cargos', Briefcase], ['people', 'Personas', Users]]
+// Estados de una persona y su color.
 const STATE = { activo: 'disponible', 'con licencia': 'reparacion', desvinculado: 'baja' }
 
 // Árbol genérico: dibuja los nodos cuyo padre es "parent"; los huérfanos van en la raíz.
+// Dibuja un árbol anidado (áreas bajo áreas, personas bajo su jefe).
 function Tree({ nodes, parentKey, render, parent = null }) {
   const ids = new Set(nodes.map(n => n.id))
   const children = nodes.filter(n => parent === null ? !ids.has(n[parentKey]) : n[parentKey] === parent)
@@ -17,6 +20,7 @@ function Tree({ nodes, parentKey, render, parent = null }) {
   </li>)}</ul>
 }
 
+// Organigrama con las ramas desplegables.
 function Chart({ company, nodes, parentKey, render, onRoot, rootLabel }) {
   return <div className="card scroll org" onPointerDown={pan}><div className="org-inner">
     <div className="node root">
@@ -27,6 +31,7 @@ function Chart({ company, nodes, parentKey, render, onRoot, rootLabel }) {
   </div></div>
 }
 
+// Pestaña de áreas.
 function Areas({ def, user, company }) {
   const [people] = useData('/people')
   return <Crud name="areas" def={def} user={user} inline embedded newLabel="Nueva área"
@@ -47,6 +52,7 @@ function Areas({ def, user, company }) {
       }} />} />
 }
 
+// Pestaña de cargos.
 function Positions({ def, user }) {
   const [areas] = useData('/areas')
   const [area, setArea] = useState('')
@@ -56,6 +62,7 @@ function Positions({ def, user }) {
       options={[...areas].sort((a, b) => a.name.localeCompare(b.name, 'es')).map(a => ({ id: a.id, text: a.name }))} />} />
 }
 
+// Pestaña de personas (RUT validado, fechas, jefe y estado).
 function People({ def, user, company }) {
   const [holdings] = useData('/holdings')
   const [status, setStatus] = useState('')
@@ -81,6 +88,7 @@ function People({ def, user, company }) {
       </div>} />} />
 }
 
+// Mantenedor de personas con sus pestañas.
 export default function Personas({ tab, entities, user, company }) {
   const current = TABS.some(t => t[0] === tab) ? tab : 'areas'
   return <div className="container">

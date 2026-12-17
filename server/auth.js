@@ -1,3 +1,8 @@
+// Autenticación y sesiones.
+// - Claves con scrypt; freno de fuerza bruta por IP y por usuario.
+// - Sesión = token aleatorio de 256 bits; en la base solo se guarda su hash SHA-256.
+// - Middleware "session": identifica al usuario, aplica su perfil de permisos y fija la empresa activa.
+// - "allow": exige uno de varios roles en una ruta.
 import { permitted } from './permissions.js'
 import crypto from 'node:crypto'
 import os from 'node:os'
@@ -5,11 +10,13 @@ import { promisify } from 'node:util'
 import { q } from './db.js'
 import { sessionEvent, clientIp } from './audit.js'
 
+// Hash SHA-256 en hexadecimal (se usa para los tokens de sesión).
 const sha = s => crypto.createHash('sha256').update(s).digest('hex')
 
 // scrypt asíncrono: verificar una clave no detiene al resto de las peticiones.
 const scrypt = promisify(crypto.scrypt)
 
+// Hash de clave para claves ya existentes (mínimo 8 caracteres).
 export async function hashPassword(password) {
   if (typeof password !== 'string' || password.length < 8 || password.length > 200) throw fail(400, 'La clave debe tener entre 8 y 200 caracteres')
   const salt = crypto.randomBytes(16)
@@ -17,18 +24,21 @@ export async function hashPassword(password) {
 }
 
 // Política para toda clave nueva. Las que ya existían siguen sirviendo hasta que se cambien.
+// Hash de una clave NUEVA: exige 10+ caracteres con minúscula, mayúscula y número.
 export function newPasswordHash(password) {
   if (typeof password !== 'string' || password.length < 10 || password.length > 200 || !/[a-záéíóúñ]/.test(password) || !/[A-ZÁÉÍÓÚÑ]/.test(password) || !/\d/.test(password))
     throw fail(400, 'La clave debe tener al menos 10 caracteres, con mayúsculas, minúsculas y números')
   return hashPassword(password)
 }
 
+// Compara una clave con su hash en tiempo constante.
 async function verify(password, stored) {
   const [salt, hash] = stored.split(':')
   const got = await scrypt(password, Buffer.from(salt, 'hex'), 32)
   return crypto.timingSafeEqual(got, Buffer.from(hash, 'hex'))
 }
 
+// Crea un error con código HTTP; el manejador general lo convierte en la respuesta JSON.
 export const fail = (status, message) => Object.assign(new Error(message), { status })
 
 // Freno de fuerza bruta: se cuenta ANTES de verificar, para que las peticiones simultáneas no lo salten.
@@ -36,9 +46,11 @@ export const fail = (status, message) => Object.assign(new Error(message), { sta
 // y la pantalla de ingreso dice cuánto falta.
 const MAX_TRIES = Math.max(1, Number(process.env.LOGIN_MAX_ATTEMPTS) || 3)
 const LOCK_MIN = Math.max(1, Number(process.env.LOGIN_LOCK_MINUTES) || 5)
+// Intentos fallidos en memoria, por clave "ip ..." o "user ...".
 const attempts = new Map()
 const wait = ms => { const s = Math.max(1, Math.ceil(ms / 1000)), m = Math.floor(s / 60); return m ? `${m} min ${s % 60} s` : `${s} s` }
 const locked = a => fail(429, `Demasiados intentos fallidos. Intente nuevamente en ${wait(a.lock - Date.now())}.`)
+// Suma un intento ANTES de verificar la clave y lanza 429 si ya está bloqueado.
 function count(key, max, minutes) {
   const now = Date.now()
   if (attempts.size > 5000) for (const [k, v] of attempts) if (v.until < now && v.lock < now) attempts.delete(k)
@@ -48,6 +60,7 @@ function count(key, max, minutes) {
   if (++a.n > max) { a.lock = now + minutes * 60_000; throw locked(a) }
 }
 // Al llegar al máximo de fallos, el bloqueo parte de inmediato (el propio último intento ya lo ve).
+// Marca un fallo; devuelve true si con este se alcanzó el bloqueo.
 function strike(key, max, minutes) {
   const a = attempts.get(key)
   if (!a || a.n < max) return false
@@ -56,6 +69,7 @@ function strike(key, max, minutes) {
 }
 
 // Pide de nuevo la clave para acciones delicadas, con su propio freno de intentos.
+// Pide otra vez la clave del usuario para acciones delicadas (con su propio freno).
 export async function confirmPassword(userId, password) {
   const key = 'confirm ' + userId
   count(key, 5, 10)
@@ -66,6 +80,7 @@ export async function confirmPassword(userId, password) {
 
 // ¿La conexión viene del propio servidor? (loopback o una de sus direcciones; se mira el socket, no cabeceras que alguien pueda falsear)
 const own = new Set()
+// True si la conexión llega desde el propio servidor.
 const isLocal = req => {
   const ip = clientIp(req)
   if (ip === '127.0.0.1' || ip === '::1') return true
@@ -75,8 +90,10 @@ const isLocal = req => {
 }
 
 // Si el usuario no existe se verifica igual, para que el tiempo de respuesta no lo delate.
+// Hash de relleno: si el usuario no existe igual se verifica algo, para no delatar usuarios por el tiempo de respuesta.
 const dummy = hashPassword(crypto.randomBytes(16).toString('hex'))
 
+// Valida usuario y clave. Devuelve la sesión, o {pending} si el usuario tiene segundo factor.
 export async function login(username, password, req) {
   if (typeof username !== 'string' || typeof password !== 'string' || username.length > 60 || password.length > 200)
     throw fail(401, 'Usuario o clave incorrectos')
@@ -112,10 +129,12 @@ export async function login(username, password, req) {
 }
 
 // Sin actividad durante este tiempo, la sesión se cierra. Además dura como máximo 12 horas.
+// Minutos de inactividad tras los cuales se cierra la sesión.
 export const IDLE_MINUTES = 30
 const IDLE = `interval '${IDLE_MINUTES} minutes'`
 
 // Cada inicio de sesión queda en session_log; su id es el ID de la sesión.
+// Crea la sesión: guarda el hash del token y registra el inicio en session_log.
 export async function createSession(userId, username, req, detail = null) {
   const token = crypto.randomBytes(32).toString('hex')
   const agent = String(req.headers['user-agent'] || '').slice(0, 300)
@@ -126,9 +145,11 @@ export async function createSession(userId, username, req, detail = null) {
   return token
 }
 
+// Hash del token (para buscarlo en la tabla sessions).
 export const tokenHash = sha
 
 // Borra las sesiones que cumplan la condición y anota en el historial cuándo y por qué terminaron.
+// Borra sesiones según una condición y deja en session_log cuándo y por qué terminaron.
 async function close(where, params, ending) {
   const rows = await q(`delete from sessions where ${where} returning log_id, last_seen, expires`, params)
   for (const row of rows) {
@@ -138,26 +159,33 @@ async function close(where, params, ending) {
 }
 
 // Usuario que puede entrar: activo y dentro de su vigencia (el último día inclusive).
+// Condición SQL: usuario activo y dentro de su vigencia.
 const VALID = 'active and (valid_until is null or valid_until >= current_date)'
 
+// Cierra las sesiones vencidas o inactivas.
 export const closeExpired = () => close(`expires <= now() or last_seen <= now() - ${IDLE}`, [], row => {
   // La hora de término es la del vencimiento, aunque la limpieza ocurra después.
   const idle = new Date(new Date(row.last_seen).getTime() + IDLE_MINUTES * 60_000)
   return idle <= new Date(row.expires) ? [idle, 'Sistema: inactividad'] : [row.expires, 'Sistema: duración máxima']
 }).then(() => close(`user_id in (select id from users where not (${VALID}))`, [], () => [new Date(), 'Sistema: usuario sin vigencia']))
 
+// Cierra la sesión de un token.
 export const logout = token => close('token_hash = $1', [sha(token)], () => [new Date(), 'Usuario'])
 
 // Cambio de clave o desactivación: se cierran las demás sesiones de ese usuario.
+// Cierra las sesiones de un usuario (cambio de clave o desactivación).
 export const revoke = (userId, keepToken) =>
   close('user_id = $1 and token_hash <> $2', [userId, sha(keepToken)], () => [new Date(), 'Sistema: clave o usuario modificado'])
 
 // Un administrador cierra todas las sesiones menos la suya.
+// Cierra todas las sesiones menos la del administrador que lo pide.
 export const closeOthers = (keepToken, by) =>
   close('token_hash <> $1', [sha(keepToken)], () => [new Date(), 'Administrador: ' + by])
 
+// POST permitidos al rol de solo lectura.
 const READONLY_POSTS = ['/logout', '/session/activity', '/print', '/password', '/profile']
 // Con la clave temporal solo se puede cambiarla o salir.
+// Rutas permitidas mientras el usuario tenga clave temporal.
 const BEFORE_PASSWORD = ['/me', '/logout', '/session/status', '/session/activity', '/password']
 
 // Autentica y fija la empresa activa (solo admin puede cambiar de empresa).
@@ -198,5 +226,6 @@ export async function session(req, res, next) {
   } catch (e) { next(e) }
 }
 
+// Middleware: deja pasar solo a los roles indicados (403 si no).
 export const allow = (...roles) => (req, res, next) =>
   next(roles.includes(req.user.role) ? undefined : fail(403, 'Sin permiso'))

@@ -12,23 +12,32 @@ import { fail, allow, confirmPassword } from './auth.js'
 import { audit } from './audit.js'
 import { seal, unseal } from './accounts.js'
 
+// execFile como promesa (se usa para llamar a PowerShell en el modo carpeta de red SMB).
 const exec = promisify(execFile)
+// Windows o no: la carpeta de red SMB solo existe en Windows.
 const WIN = process.platform === 'win32'
+// Protocolos admitidos para enviar respaldos.
 export const PROTOCOLS = { sftp: 'SFTP (SSH)', ftps: 'FTPS (FTP con TLS)', ftp: 'FTP (sin cifrar)', smb: 'Carpeta de red (SMB / Windows)' }
+// Puerto por defecto de cada protocolo.
 const PORTS = { sftp: 22, ftp: 21, ftps: 21 }
+// Dónde queda el respaldo: local y externo, o solo externo.
 const DESTINATIONS = { both: 'Local y servidor externo', remote: 'Solo servidor externo' }
 
+// Configuración guardada del servidor externo (una sola fila).
 export const config = async () => (await q('select * from backup_remote where id = 1'))[0] || null
 
 // Lo que ve el navegador: todo menos la clave.
+// Configuración para mostrar en pantalla: nunca incluye la clave.
 const view = c => c ? { enabled: c.enabled, dest: c.dest, protocol: c.protocol, host: c.host, port: c.port, dir: c.dir, username: c.username, has_password: !!c.secret, fingerprint: c.fingerprint, trust_tls: c.trust_tls } : null
 
+// Valida un texto de la configuración (largo y obligatoriedad).
 const clean = (v, max, label, required = true) => {
   const s = String(v ?? '').trim()
   if (required && !s) throw fail(400, `${label}: obligatorio`)
   if (s.length > max || /[\0\r\n]/.test(s)) throw fail(400, `${label}: no válido`)
   return s
 }
+// Valida lo que llega del formulario y lo mezcla con lo guardado (la clave en blanco conserva la anterior).
 function readConfig(b, old) {
   const protocol = String(b.protocol)
   if (!PROTOCOLS[protocol]) throw fail(400, 'Protocolo no válido')
@@ -49,9 +58,11 @@ function readConfig(b, old) {
     fingerprint: protocol === 'sftp' ? (typeof b.fingerprint === 'string' ? b.fingerprint.trim() : '') || null : null }
 }
 
+// Normaliza una ruta remota con barras.
 const POSIX = d => d.replace(/\/+$/, '') || '.'
 
 // ── SFTP ────────────────────────────────────────────────────────────────────────────
+// Conexión SFTP; fija la huella del servidor la primera vez que el administrador la confirma.
 async function sftpOpen(c) {
   let seen = null
   const conn = new SshClient()
@@ -86,6 +97,7 @@ async function sftpOpen(c) {
 }
 
 // ── FTP / FTPS ──────────────────────────────────────────────────────────────────────
+// Conexión FTP o FTPS.
 async function ftpOpen(c) {
   const client = new ftp.Client(30_000)
   try {
@@ -104,6 +116,7 @@ async function ftpOpen(c) {
 
 // ── SMB (solo Windows): se conecta al recurso con las credenciales, copia y se desconecta ────────────
 // La clave viaja por variable de entorno del proceso, nunca en la línea de comandos.
+// Script de PowerShell que copia archivos a una carpeta de red SMB.
 const PS = `
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -132,7 +145,9 @@ try {
   }
 } finally { [void][OffsiteNet]::WNetCancelConnection2($share, 0, $true) }
 `
+// Argumentos para ejecutar PowerShell sin perfil ni interacción.
 const PS_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(PS, 'utf16le').toString('base64')]
+// "Conexión" a una carpeta de red SMB (solo Windows).
 function smbOpen(c) {
   const [share, ...rest] = c.dir.replace(/^\/+|\/+$/g, '').split('/')
   const env = { ...process.env, OS_SHARE: `\\\\${c.host}\\${share}`, OS_SUB: rest.join('\\'), OS_USER: c.username, OS_PASS: c.password }
@@ -144,15 +159,20 @@ function smbOpen(c) {
   return { check: () => run('check'), put: (file, name) => run('put', { OS_SRC: file, OS_NAME: name }), remove: name => run('remove', { OS_NAME: name }), close: () => {} }
 }
 
+// Abre la conexión que corresponde a cada protocolo.
 const OPEN = { sftp: sftpOpen, ftp: ftpOpen, ftps: ftpOpen, smb: smbOpen }
+// Resume un error en una línea corta.
 const reason = e => String(e?.message || e).replace(/\s+/g, ' ').slice(0, 220)
+// Abre la conexión, ejecuta el trabajo y siempre la cierra.
 const withServer = async (c, work) => {
   let s
   try { s = await OPEN[c.protocol](c); return await work(s) } finally { try { s?.close() } catch { /* ya cerrada */ } }
 }
+// Prepara la configuración guardada descifrando la clave.
 const open = c => ({ ...c, password: typeof c.password === 'string' ? c.password : unseal(c.secret) })
 
 // Sube los archivos (todos o ninguno cuenta como correcto). Lanza un Error con el motivo si algo falla.
+// Sube los archivos de un respaldo al servidor externo.
 export async function sendToServer(files) {
   const c = await config()
   if (!c?.enabled) return false
@@ -160,6 +180,7 @@ export async function sendToServer(files) {
   return true
 }
 // Borra copias del servidor externo; nunca falla (queda registrado y el respaldo local sigue su curso).
+// Borra del servidor externo los archivos de un respaldo.
 export async function removeFromServer(names) {
   if (!names.length) return
   try {
@@ -168,16 +189,20 @@ export async function removeFromServer(names) {
   } catch (e) { console.error('No se pudieron borrar copias del servidor externo:', reason(e)) }
 }
 
+// Rutas de Respaldos → Servidor externo (solo administradores).
 export function offsiteRoutes(app, wrap) {
   const ADMIN = allow('admin')
+  // Configuración actual (sin la clave).
   app.get('/api/backup-remote', ADMIN, wrap(async (req, res) => res.json({ config: view(await config()), protocols: Object.entries(PROTOCOLS).map(([id, text]) => ({ id, text })), destinations: Object.entries(DESTINATIONS).map(([id, text]) => ({ id, text })), ports: PORTS, windows: WIN })))
 
   // Prueba la conexión sin guardar nada. Con SFTP devuelve la huella para que el administrador la confirme.
+  // Prueba la conexión con los datos del formulario.
   app.post('/api/backup-remote/test', ADMIN, wrap(async (req, res) => {
     const c = readConfig(req.body || {}, await config())
     try { res.json({ ok: true, fingerprint: await withServer(c, async s => { await s.check(); return s.fingerprint || null }) }) } catch (e) { throw fail(400, reason(e)) }
   }))
 
+  // Guarda la configuración (pide la clave del administrador).
   app.put('/api/backup-remote', ADMIN, wrap(async (req, res) => {
     await confirmPassword(req.user.id, req.body?.admin_password)
     const old = await config(), c = readConfig(req.body || {}, old)
@@ -195,6 +220,7 @@ export function offsiteRoutes(app, wrap) {
     res.json({ ok: true })
   }))
 
+  // Quita la configuración.
   app.delete('/api/backup-remote', ADMIN, wrap(async (req, res) => {
     await confirmPassword(req.user.id, req.body?.admin_password)
     if ((await q('delete from backup_remote where id = 1 returning id')).length) await audit(req, 'Eliminó', 'Respaldos', 'Servidor externo')

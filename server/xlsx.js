@@ -2,12 +2,16 @@
 import zlib from 'node:zlib'
 import { fail } from './auth.js'
 
+// Escapa texto para XML.
 const esc = v => String(v ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+// Letra de columna de Excel (0 -> A).
 export const column = i => i < 26 ? String.fromCharCode(65 + i) : column(Math.floor(i / 26) - 1) + column(i % 26)
+// Cabecera XML y espacios de nombres del formato de Excel.
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 
+// Empaqueta archivos en un ZIP sin comprimir.
 function zip(files) {
   const parts = [], central = []
   let offset = 0
@@ -39,6 +43,7 @@ function zip(files) {
 }
 
 // sheets: [{ name, rows, widths, hidden, lists: [{ col, formula }], numbers: [col], upTo }]
+// Crea un .xlsx con una o varias hojas, listas desplegables y estilos.
 export function writeXlsx(sheets) {
   const sheet = ({ rows, widths = [], lists = [], numbers = [], upTo = 501 }) => {
     const validations = [
@@ -63,9 +68,12 @@ export function writeXlsx(sheets) {
   ])
 }
 
+// Tamaño máximo al descomprimir: defensa contra archivos trampa (zip bombs).
 const MAX = 8 * 1024 * 1024 // tamaño máximo descomprimido, contra archivos trampa
+// Error estándar de archivo inválido.
 const bad = () => fail(400, 'El archivo no es un Excel (.xlsx) válido')
 
+// Lee un ZIP en memoria (solo lo que necesita un .xlsx), con límite de tamaño.
 function unzip(buf) {
   let end = buf.length - 22
   while (end >= 0 && end > buf.length - 65_600 && buf.readUInt32LE(end) !== 0x06054b50) end--
@@ -88,14 +96,19 @@ function unzip(buf) {
   return files
 }
 
+// Deshace el escape de XML.
 const unescape = s => s.replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|apos);/gi, (_, e) =>
   e[0] === '#' ? String.fromCodePoint(Number(e[1] === 'x' ? '0x' + e.slice(2) : e.slice(1))) : { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[e.toLowerCase()])
+// Lee un atributo de una etiqueta XML.
 const attr = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
 // Recorre el XML una sola vez: [etiqueta, nombre, cierra] o [texto].
+// Parte un XML en etiquetas y textos.
 const tokens = xml => (xml || '').match(/<[^<>]*>|[^<]+/g) || []
+// Nombre de una etiqueta sin prefijo.
 const tagName = t => t.match(/^<\/?(?:\w+:)?([\w]+)/)?.[1]
 
 // Devuelve { nombreDeHoja: [[celdas por fila]] }, hasta maxRows filas por hoja.
+// Lee un .xlsx y devuelve las filas como texto (máximo maxRows).
 export function readXlsx(buf, maxRows = 1001) {
   let files
   try { files = unzip(buf) } catch { throw bad() }

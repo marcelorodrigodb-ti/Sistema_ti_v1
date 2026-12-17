@@ -9,19 +9,29 @@
 import net from 'node:net'
 import tls from 'node:tls'
 
+// Variables de entorno (.env).
 const env = process.env
+// Servidor y puerto SMTP por defecto (Gmail, 465).
 const DEFAULT_HOST = String(env.SMTP_HOST || 'smtp.gmail.com').trim()
 const DEFAULT_PORT = Number(env.SMTP_PORT) || 465
+// Cuenta configurada en pantalla; tiene prioridad sobre .env.
 let own = null // cuenta configurada en el sistema; tiene prioridad sobre .env
+// La fija accounts.js cuando carga las cuentas guardadas.
 export const setSmtpAccount = account => { own = account }
+// Usuario y clave vigentes.
 const login = () => own || { user: env.SMTP_USER, password: env.SMTP_PASSWORD }
+// ¿Hay usuario y clave válidos para enviar?
 export const smtpConfigured = () => !!(login().user && login().password && /^[A-Za-z0-9.-]+$/.test(DEFAULT_HOST))
+// Dirección que figura como remitente.
 export const smtpFrom = () => String((own ? own.user : env.SMTP_FROM || env.SMTP_USER) || '').replace(/[\r\n]/g, '')
 
+// Quita saltos de línea de un valor para que no se puedan inyectar cabeceras.
 const clean = s => String(s).replace(/[\r\n]+/g, ' ').trim()
+// Codifica un texto con tildes para una cabecera de correo.
 const word = s => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s).toString('base64')}?=`
 
 // Lector de respuestas SMTP (una respuesta puede venir en varias líneas «250-...»).
+// Lector de respuestas del servidor SMTP (códigos de varias líneas).
 function reader(sock) {
   let buf = '', waiting = null
   const check = () => {
@@ -41,6 +51,7 @@ function reader(sock) {
 
 // Con «account» y «server» envía por otra cuenta (el buzón de tickets); «auto» marca el correo como automático
 // para que ningún sistema de tickets ni respondedor lo conteste.
+// Envía un correo por SMTP con TLS (sin librerías externas).
 export async function sendMail({ to, subject, text, auto = true, account: other = null, server = null }) {
   if (!other && !smtpConfigured()) throw new Error('Falta configurar la cuenta de correo en Redes → Alertas')
   const account = other || login()

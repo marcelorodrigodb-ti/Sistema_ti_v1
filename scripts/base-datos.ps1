@@ -28,6 +28,7 @@ try {
     if ((Consultar 'select rolsuper from pg_roles where rolname = current_user') -ne 't') { throw "El usuario $Administrador no es administrador de PostgreSQL." }
     Bien 'Conectado'
 
+    # Crea el usuario sistema_ti sin privilegios de administrador, con una clave aleatoria de 32 caracteres.
     Paso "Usuario $Usuario (sin privilegios de administrador)"
     $actual = Leer-Env
     $clave = if ($actual['PGUSER'] -eq $Usuario) { $actual['PGPASSWORD'] }
@@ -44,6 +45,7 @@ try {
     Consultar "set password_encryption = 'scram-sha-256'; $verbo role $Usuario login nosuperuser nocreatedb nocreaterole noreplication password '$clave';" | Out-Null
     Bien $(if ($existe) { 'El usuario ya existia; quedo con la clave del .env' } else { 'Usuario creado' })
 
+    # Crea la base y el schema "data"; el usuario limitado queda como su dueno.
     Paso "Base de datos $Base y schema data"
     if (-not (Consultar "select 1 from pg_database where datname = '$Base'")) {
         Consultar "create database $Base encoding 'UTF8' template template0;" | Out-Null
@@ -54,6 +56,7 @@ try {
     Guardar-Env @{ PGHOST = 'localhost'; PGPORT = $PuertoPg; PGDATABASE = $Base; PGUSER = $Usuario; PGPASSWORD = $clave; PGSCHEMA = 'data' }
     Bien 'Datos de conexion guardados en .env'
 
+    # Edita pg_hba.conf: el usuario solo entra desde este servidor (127.0.0.1 / ::1) y se rechaza desde cualquier otra direccion. Deja una copia del original.
     Paso "Acceso de $Usuario solo desde este servidor"
     $hba = Consultar 'show hba_file'
     $marca = "# --- Sistema TI: $Usuario solo desde este equipo ---"
@@ -75,6 +78,7 @@ try {
         Bien "Regla agregada en $hba (copia: pg_hba.conf.antes-de-sistema-ti)"
     }
 
+    # Crea las tablas ejecutando server\schema.sql con el usuario limitado y escribe la conexion en .env.
     Paso 'Tablas'
     $env:PGPASSWORD = $clave
     $env:PGOPTIONS = '-c search_path=data -c client_min_messages=warning'

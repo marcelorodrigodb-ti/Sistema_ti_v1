@@ -2,27 +2,35 @@
 // texto con Helvetica (viene en todo lector de PDF) y el logo como JPEG.
 
 // Hoja carta en puntos, con márgenes normales de 2,5 cm: nada queda en la zona que la impresora recorta.
+// Medidas de la página (carta, en puntos) y márgenes.
 const W = 612, H = 792, M = 71, WIDE = W - M * 2
+// Colores del PDF.
 const INK = '#0369a1', SOFT = '#f0f8fd', RULE = '#d6eaf8', GREY = '#555555', BLACK = '#000000'
 
 // Caracteres fuera de Latin-1 que sí existen en la codificación del PDF.
+// Caracteres fuera de Latin-1 que Helvetica sí tiene (€, comillas, viñetas) y su código.
 const EXTRA = { '€': 128, '…': 133, '‘': 145, '’': 146, '“': 147, '”': 148, '•': 149, '–': 150, '—': 151 }
+// Texto a bytes WinAnsi para el PDF.
 const encode = text => [...String(text)].map(c => {
   const code = EXTRA[c] ?? (c.charCodeAt(0) < 256 && c >= ' ' ? c.charCodeAt(0) : 63)
   const char = String.fromCharCode(code)
   return '()\\'.includes(char) ? '\\' + char : char
 }).join('')
 
+// Color hexadecimal a componentes RGB de PDF.
 const rgb = hex => [1, 3, 5].map(i => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3)).join(' ')
 
 // Arial mide igual que Helvetica: sirve para centrar y cortar líneas.
+// Lienzo invisible para medir el ancho de los textos.
 const ruler = document.createElement('canvas').getContext('2d')
+// Ancho de un texto en puntos.
 const widthOf = (text, size, bold, space = 0) => {
   ruler.font = `${bold ? 'bold ' : ''}100px Arial, Helvetica, sans-serif`
   return ruler.measureText(text).width * size / 100 + space * [...String(text)].length
 }
 
 // Corta un texto en líneas que quepan en el ancho; una palabra demasiado larga se parte.
+// Parte un texto en líneas que quepan en un ancho.
 function wrap(text, width, size, bold) {
   const lines = []
   for (const paragraph of String(text ?? '').split(/\r?\n/)) {
@@ -45,6 +53,7 @@ function wrap(text, width, size, bold) {
 }
 
 // El logo se pasa a JPEG sobre blanco, que es lo que un PDF admite directamente.
+// Carga el logo de la empresa y lo convierte a JPEG.
 function loadLogo(src) {
   return new Promise(done => {
     if (!src) return done(null)
@@ -65,6 +74,7 @@ function loadLogo(src) {
 }
 
 // Marca de agua cruzada y translúcida: «COPIA» y debajo a quién corresponde.
+// Marca de agua diagonal de cada copia (a quién corresponde).
 function stamp(page, mark) {
   const c = Math.cos(Math.PI / 4).toFixed(4), s = Math.sin(Math.PI / 4).toFixed(4), name = mark.toUpperCase()
   const top = 34, bottom = Math.min(46, 600 / widthOf(name, 1, true))
@@ -73,6 +83,7 @@ function stamp(page, mark) {
     `BT /B ${bottom.toFixed(1)} Tf ${(-widthOf(name, bottom, true) / 2).toFixed(2)} -${(bottom + 6).toFixed(1)} Td (${encode(name)}) Tj ET Q`)
 }
 
+// Arma las páginas de una hoja de entrega o documento tipo tabla.
 function build(doc, logo, mark) {
   const pages = []
   let page, y // y se mide desde arriba
@@ -217,6 +228,7 @@ function build(doc, logo, mark) {
 
 // Diseño del acta: banda de color con logo y número, datos de la persona, detalle de equipos,
 // condiciones, vigencia, firmas y pie con fecha de generación y página.
+// Arma las páginas de un acta (datos, equipos, texto legal y firmas).
 function buildActa(doc, logo, mark) {
   const X = 45, WD = W - X * 2, BLUE = '#3b5bdb', PALE_BLUE = '#dbe4ff', DARK = '#1f2430', MUTE = '#667085', PALE = '#f6f8fb', RULE2 = '#d9dde6'
   const LIMIT = 722
@@ -378,6 +390,7 @@ function buildActa(doc, logo, mark) {
 }
 
 // Arma el archivo: objetos, tabla de posiciones y cierre. Cada carácter es un byte.
+// Une páginas, fuentes e imagen en la estructura binaria de un PDF.
 function assemble(contents, logo) {
   const objects = []
   const add = body => objects.push(body)
@@ -402,6 +415,7 @@ function assemble(contents, logo) {
 }
 
 // Con copias, el archivo trae el documento una vez por cada una, cada vez con su marca de agua.
+// Genera el PDF (una copia por cada destinatario indicado) y lo descarga.
 export async function downloadPdf(doc, filename, copies = []) {
   const logo = await loadLogo(doc.logo)
   const make = doc.layout === 'acta' ? buildActa : build
