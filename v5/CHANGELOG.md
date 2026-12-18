@@ -1,5 +1,8 @@
 # Cambios
 
+## 5.1.0
+- **Versiones de documentos** (Mantenedores → Empresa → Textos de actas): código, versión y fecha de implementación para actas, entregas de insumos y comprobante de ingreso. Cada documento se imprime con la versión que regía en su fecha.
+
 ## 5.0.0
 - **Eliminar movimientos por activo** (solo administrador): en la ficha del equipo borra sus entregas, renovaciones, devoluciones y anulaciones, y lo saca de las actas. No se puede deshacer; queda registrado en la auditoría.
 - **Vista `v_stock` en PostgreSQL:** stock, mínimo, ingresado y entregado por cada consumible, accesorio y periférico. Incluye los activos contados por tipo, marca y modelo (disponibles, asignados, en reparación y total).

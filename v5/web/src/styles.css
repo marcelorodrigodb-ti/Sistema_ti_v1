@@ -1522,3 +1522,10 @@ input[type=color] { width: 46px; height: 34px; padding: 2px; cursor: pointer; }
 .public-asset dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0 0; font-size: 13px; }
 .public-asset dt { opacity: .75; }
 .public-asset dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+
+/* Codigo y version del documento impreso. */
+.doc-head .doc-code { grid-column: 3; justify-self: end; text-align: right; font-size: 11px; }
+.doc-head .doc-code span { display: block; }
+.doc-head > img, .doc-head > b { grid-column: 2; grid-row: 1; }
+.doc-head .doc-code { grid-row: 1; }
+.acta2 .a2-code { font-size: 11px; color: #6b7280; margin-top: 4px; }

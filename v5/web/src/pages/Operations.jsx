@@ -7,6 +7,7 @@ import { Page, Table, Modal, Field, Select, DateInput, useData, run, fmtDate } f
 import { confirmDialog } from '../system.jsx'
 
 import { downloadPdf } from '../pdf.js'
+import { docCode } from '../docVersions.js'
 import { ACTA_KINDS, parseActaText, ActaBody } from '../actaText.jsx'
 
 // El escáner de cámara se baja solo cuando se usa.
@@ -119,7 +120,7 @@ function actaSigns(acta) {
 const receiverData = s => [['Área', areaOf(s)], ['Persona', s.person?.name], ['RUT', s.person?.doc], ['Cargo', s.person?.position]]
 
 // Estructura de una hoja de entrega para generar el PDF.
-function sheetDocument(sheet, company) {
+function sheetDocument(sheet, company, versions) {
   const s = sheet.snapshot
   return {
     title: 'Entrega de insumos', number: number(sheet.number), date: fmtDate(sheet.date), company: company.name, logo: company.logo,
@@ -128,12 +129,13 @@ function sheetDocument(sheet, company) {
     rows: s.lines.map(l => [l.name, l.category, `${l.qty} ${l.unit || ''}`]),
     total: s.lines.reduce((sum, l) => sum + l.qty, 0),
     signatures: [authorSign(s, 'Entrega'), sheetReceiver(s)],
-    footer: `Entrega de insumos y periféricos - ${company.name}`
+    footer: `Entrega de insumos y periféricos - ${company.name}`,
+    code: docCode(versions, 'entrega_insumos', sheet.date)
   }
 }
 
 // Estructura de un acta para generar el PDF.
-function actaDocument(acta, company) {
+function actaDocument(acta, company, versions) {
   const s = acta.snapshot
   const kind = ACTA_KINDS.find(k => k.kind === acta.kind)
   const { title, lines } = parseActaText(s.text !== undefined ? s.text || kind.text : company[kind.field] || kind.text)
@@ -157,16 +159,18 @@ function actaDocument(acta, company) {
     notes: s.notes, legal: lines,
     validity: Number.isFinite(months) ? `Este documento tiene una vigencia de ${months} mes(es) desde la fecha de firma. Cuando se cumpla ese plazo te pediremos confirmar que el equipo sigue contigo y en buen estado, mediante un acta de renovación.` : null,
     signatures: names ? [[names[1], signs[1][1], signs[1][2]], [names[2], signs[2]?.[1], signs[2]?.[2]], [names[0], signs[0][1], signs[0][2]]].filter(x => x[1] !== undefined) : signs,
-    footer: `${title || kind.title} - ${company.name}`
+    footer: `${title || kind.title} - ${company.name}`,
+    code: docCode(versions, 'acta_' + acta.kind, acta.date)
   }
 }
 
 // Encabezado común: título, número y fecha a la izquierda y el logo al centro. Sin logo, el nombre.
 // Encabezado de un documento impreso.
-function Head({ company, title, n, date }) {
+function Head({ company, title, n, date, code }) {
   return <header className="doc-head">
     <div><h2>{title}</h2><p><strong>N° {number(n)}</strong><br />{fmtDate(date)}</p></div>
     {company.logo ? <img src={company.logo} alt={company.name} /> : <b>{company.name}</b>}
+    {code && <p className="doc-code">{code.map(l => <span key={l}>{l}</span>)}</p>}
   </header>
 }
 
@@ -193,11 +197,11 @@ function Signatures({ people }) {
 }
 
 // Vista imprimible de una hoja de entrega.
-function SheetPrint({ sheet, company }) {
+function SheetPrint({ sheet, company, versions }) {
   const s = sheet.snapshot
   const total = s.lines.reduce((sum, l) => sum + l.qty, 0)
   return <div className={'print-area acta doc' + (sheet.voided_at ? ' voided' : '')}>
-    <Head company={company} title="Entrega de insumos" n={sheet.number} date={sheet.date} />
+    <Head company={company} title="Entrega de insumos" n={sheet.number} date={sheet.date} code={docCode(versions, 'entrega_insumos', sheet.date)} />
     <Receiver s={s} />
     <table><thead><tr><th>Artículo</th><th>Categoría</th><th className="num">Cantidad</th></tr></thead>
       <tbody>{s.lines.map((l, i) => <tr key={i}><td>{l.name}</td><td>{l.category}</td><td className="num">{l.qty} {l.unit}</td></tr>)}</tbody>
@@ -248,6 +252,7 @@ function Reset({ company, onClose, onDone }) {
 export function Deliveries({ company, user }) {
   const staff = ['admin', 'ti'].includes(user.role)
   const [sheets, load] = useData('/deliveries')
+  const [versions] = useData('/doc-versions')
   const [people] = useData('/people')
   const [areas] = useData('/areas')
   const [consumables, loadConsumables] = useData('/consumables/options')
@@ -289,16 +294,16 @@ export function Deliveries({ company, user }) {
       </form>
     </Modal>}
     {view && <Modal wide title="Vista previa" onClose={() => setView(null)}>
-      <SheetPrint sheet={view} company={company} />
-      {!view.voided_at && <div className="row end"><button onClick={() => run(() => downloadPdf(sheetDocument(view, company), `Entrega-insumos-${number(view.number)}.pdf`))}>Descargar PDF</button></div>}
+      <SheetPrint sheet={view} company={company} versions={versions} />
+      {!view.voided_at && <div className="row end"><button onClick={() => run(() => downloadPdf(sheetDocument(view, company, versions), `Entrega-insumos-${number(view.number)}.pdf`))}>Descargar PDF</button></div>}
     </Modal>}
   </Page>
 }
 
 // Vista previa del acta: mismo diseño y mismos datos que el PDF (banda, datos, detalle, condiciones, vigencia y firmas).
 // Vista imprimible de un acta.
-function ActaPrint({ acta, company }) {
-  const d = actaDocument(acta, company)
+function ActaPrint({ acta, company, versions }) {
+  const d = actaDocument(acta, company, versions)
   const { lines } = parseActaText(acta.snapshot.text !== undefined ? acta.snapshot.text || ACTA_KINDS.find(k => k.kind === acta.kind).text : company[ACTA_KINDS.find(k => k.kind === acta.kind).field] || ACTA_KINDS.find(k => k.kind === acta.kind).text)
   return <div className={'print-area acta2' + (acta.voided_at ? ' voided' : '')}>
     <header className="a2-band">
@@ -308,6 +313,7 @@ function ActaPrint({ acta, company }) {
     </header>
     <h2 className="a2-title">{d.title}</h2>
     <p className="a2-sub">{d.subtitle}</p>
+    {d.code && <p className="a2-code">{d.code.join(' · ')}</p>}
     <h3 className="a2-sec">{d.infoTitle}</h3>
     <dl className="a2-data">{d.fields.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v || '—'}</dd></React.Fragment>)}</dl>
     <h3 className="a2-sec">{d.tableTitle}</h3>
@@ -346,6 +352,7 @@ function CopiesDialog({ copyList, onClose, onPrint }) {
 export function Actas({ company, user }) {
   const staff = ['admin', 'ti'].includes(user.role)
   const [actas, load] = useData('/actas')
+  const [versions] = useData('/doc-versions')
   const [people] = useData('/people')
   const [assets, loadAssets] = useData(staff ? '/assets' : '/assets/options')
   const [areas] = useData('/areas')
@@ -471,11 +478,11 @@ export function Actas({ company, user }) {
           {of && <p>Renueva a <button className="a-link" onClick={() => setViewId(of.id)}>{actaCode(of)}</button></p>}
           {by && <p>Renovada por <button className="a-link" onClick={() => setViewId(by.id)}>{actaCode(by)}</button></p>}</div>
       </div>
-      {preview && !printing && <Modal wide title="Vista previa" onClose={() => setPreview(false)}><ActaPrint acta={view} company={company} /></Modal>}
+      {preview && !printing && <Modal wide title="Vista previa" onClose={() => setPreview(false)}><ActaPrint acta={view} company={company} versions={versions} /></Modal>}
       {printing && <CopiesDialog copyList={copyList} onClose={() => setPrinting(false)} onPrint={copies => {
         setPrinting(false)
         api('/print', { method: 'POST', body: { acta_id: view.id } }).catch(() => {})
-        run(() => downloadPdf(actaDocument(view, company), `${code}${copies.length > 1 ? '-' + copies.length + '-copias' : ''}.pdf`, copies))
+        run(() => downloadPdf(actaDocument(view, company, versions), `${code}${copies.length > 1 ? '-' + copies.length + '-copias' : ''}.pdf`, copies))
       }} />}
       {dialogs}
     </>

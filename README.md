@@ -7,7 +7,7 @@ Este repositorio tiene una carpeta por versión. Cada una se instala por separad
 
 | Carpeta | Versión | Para qué |
 |---|---|---|
-| [`v5/`](v5) | **5.0.0** (actual) | Úsela para instalar y actualizar: la actualización es con doble clic y respalda sola. |
+| [`v5/`](v5) | **5.1.0** (actual) | Úsela para instalar y actualizar: la actualización es con doble clic y respalda sola. |
 | [`v4/`](v4) | 4.5.0 | Versión anterior: etiquetas en rollo y Zebra, ficha pública por QR. |
 | [`v3/`](v3) | 3.1.0 | Versión anterior. Todo lo de la v2 más la validación de nombres repetidos y el comprobante de ingreso manual con hoja de etiquetas. |
 | [`v2/`](v2) | 2.2.1 | Versión anterior: actualizador, HTTP+HTTPS en el puerto 3501, tickets, mapa de switches y documentación. |

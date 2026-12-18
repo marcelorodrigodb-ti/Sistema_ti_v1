@@ -26,6 +26,7 @@ const money = v => v == null ? '—' : '$' + Number(v).toLocaleString('es-CL')
 export default function Intake({ kind, admin, company }) {
   const def = KINDS[kind]
   const [rows, load] = useData('/guides?kind=' + kind)
+  const [versions] = useData('/doc-versions')
   const [cancel, setCancel] = useState(null)
   const [types] = useData('/asset_types/options')
   const [models] = useData('/models')
@@ -194,8 +195,8 @@ export default function Intake({ kind, admin, company }) {
     {doc && <Modal wide title={'Comprobante ' + doc.guide.number} onClose={() => setDoc(null)}>
       <div className="row end"><button onClick={() => window.print()}>Imprimir / guardar PDF</button></div>
       <p className="muted">Al imprimir use escala 100 % (tamaño real) para que los recuadros midan 50 × 30 mm.</p>
-      <IntakeSheets detail={doc} company={company} />
-      <IntakePrint detail={doc} company={company} />
+      <IntakeSheets detail={doc} company={company} versions={versions} />
+      <IntakePrint detail={doc} company={company} versions={versions} />
     </Modal>}
 
     {detail && <Modal wide title={`${def.title} · ${detail.guide.number}`} onClose={() => setDetail(null)}>

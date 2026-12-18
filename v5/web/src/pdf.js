@@ -109,6 +109,7 @@ function build(doc, logo, mark) {
     const scale = Math.min(94 / logo.w, 29 / logo.h), w = logo.w * scale, h = logo.h * scale
     page.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${((W - w) / 2).toFixed(2)} ${(H - (y + 25 - h / 2) - h).toFixed(2)} cm /Logo Do Q`)
   } else text(doc.company, W / 2, y + 30, { size: 12, bold: true, align: 'center' })
+  doc.code?.forEach((l, i) => text(l, W - M, y + 14 + i * 13, { size: 8.5, color: GREY, align: 'right' }))
   y += 60
   line(M, W - M, y)
   y += 14
@@ -275,6 +276,7 @@ function buildActa(doc, logo, mark) {
   for (const l of wrap(doc.title.toUpperCase(), WD, 14, true)) { text(l, X, y, { size: 14, bold: true }); y += 17 }
   y -= 2
   for (const l of wrap(doc.subtitle, WD, 9.5, false)) { text(l, X, y, { size: 9.5, color: MUTE }); y += 12 }
+  if (doc.code) { text(doc.code.join('   ·   '), X, y + 2, { size: 8, color: MUTE }); y += 12 }
   y += 14
 
   // Datos de la persona

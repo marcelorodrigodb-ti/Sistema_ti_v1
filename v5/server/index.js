@@ -267,6 +267,46 @@ app.put('/api/companies/:id', allow('admin'), wrap(async (req, res) => {
 
 // Textos legales de las actas (mantenedor propio, para no mezclarlos con los datos de la empresa).
 // Textos configurables del acta (entrega, devolución, renovación).
+// ---------- Versiones de documentos ----------
+const DOC_TYPES = { acta_entrega: 'Acta de entrega', acta_devolucion: 'Acta de devolución', acta_renovacion: 'Acta de renovación',
+  entrega_insumos: 'Entrega de insumos', ingreso: 'Comprobante de ingreso' }
+// Valida los datos de una versión.
+const docVersionData = body => {
+  const text = (k, label, max) => {
+    const v = String(body[k] ?? '').trim()
+    if (!v || v.length > max) throw fail(400, `${label}: obligatorio, hasta ${max} caracteres`)
+    return v
+  }
+  if (!Object.hasOwn(DOC_TYPES, body.doc_type)) throw fail(400, 'Tipo de documento inválido')
+  const from = String(body.valid_from ?? '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || new Date(from + 'T00:00:00Z').toJSON()?.slice(0, 10) !== from) throw fail(400, 'Fecha de implementación inválida')
+  return [body.doc_type, text('code', 'Código', 40), text('version', 'Versión', 20), from]
+}
+const docLabel = ([type, code, version, from]) => `${DOC_TYPES[type]} · ${code} v${version} desde ${from}`
+const DOC_COLUMNS = 'id, doc_type, code, version, valid_from::text as valid_from'
+app.get('/api/doc-versions', wrap(async (req, res) =>
+  res.json(await q(`select ${DOC_COLUMNS} from doc_versions where company_id = $1`, [req.company]))))
+app.post('/api/doc-versions', allow('admin'), wrap(async (req, res) => {
+  const data = docVersionData(req.body)
+  const [row] = await q(`insert into doc_versions(company_id, doc_type, code, version, valid_from) values ($1, $2, $3, $4, $5) returning ${DOC_COLUMNS}`, [req.company, ...data])
+  await audit(req, 'Creó', 'Versiones de documentos', docLabel(data))
+  res.json(row)
+}))
+app.put('/api/doc-versions/:id', allow('admin'), wrap(async (req, res) => {
+  const data = docVersionData(req.body)
+  const [row] = await q(`update doc_versions set doc_type = $3, code = $4, version = $5, valid_from = $6 where id = $1 and company_id = $2 returning ${DOC_COLUMNS}`,
+    [int(req.params.id, 'id'), req.company, ...data])
+  if (!row) throw fail(404, 'No existe')
+  await audit(req, 'Modificó', 'Versiones de documentos', docLabel(data))
+  res.json(row)
+}))
+app.delete('/api/doc-versions/:id', allow('admin'), wrap(async (req, res) => {
+  const [row] = await q(`delete from doc_versions where id = $1 and company_id = $2 returning ${DOC_COLUMNS}`, [int(req.params.id, 'id'), req.company])
+  if (!row) throw fail(404, 'No existe')
+  await audit(req, 'Eliminó', 'Versiones de documentos', docLabel([row.doc_type, row.code, row.version, row.valid_from]))
+  res.json({ ok: true })
+}))
+
 const ACTA_TEXTS = [['acta_text', 'Texto del acta de entrega'], ['acta_return_text', 'Texto del acta de devolución'], ['acta_renewal_text', 'Texto del acta de renovación']]
 // Guarda los textos del acta (por defecto vienen vacíos).
 app.put('/api/companies/:id/acta-texts', allow('admin'), wrap(async (req, res) => {

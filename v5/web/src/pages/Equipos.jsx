@@ -8,6 +8,7 @@ import Forms from './Forms.jsx'
 import Articles from './Articles.jsx'
 import { Companies } from './Admin.jsx'
 import ActaTexts from './ActaTexts.jsx'
+import DocVersions from './DocVersions.jsx'
 
 // Grupos de mantenedores en pestañas: [ruta, nombre, icono, botón nuevo, roles (si no son todos los que entran)].
 // Pestañas del mantenedor y lo que muestra cada una.
@@ -32,6 +33,6 @@ export default function Equipos({ group, tab, entities, user, companies, reload 
     <p className="subtitle">{subtitle}</p>
     <div className="tabs" role="tablist">{tabs.map(([key, label, Icon]) =>
       <a key={key} role="tab" aria-selected={key === id} className={key === id ? 'on' : ''} href={`#/${group}/${key}`}><Icon size={16} /> {label}</a>)}</div>
-    {id === 'companies' ? <Companies companies={companies} reload={reload} /> : id === 'acta_texts' ? <ActaTexts companies={companies} reload={reload} /> : id === 'brands' ? <BrandsModels /> : id === 'asset_types' ? <Forms /> : id === 'lists' ? <Lists /> : id === 'consumables' ? <Articles def={entities.consumables} user={user} /> : <Crud key={id} name={id} def={entities[id]} user={user} inline embedded newLabel={newLabel} />}
+    {id === 'companies' ? <Companies companies={companies} reload={reload} /> : id === 'acta_texts' ? <><ActaTexts companies={companies} reload={reload} /><DocVersions /></> : id === 'brands' ? <BrandsModels /> : id === 'asset_types' ? <Forms /> : id === 'lists' ? <Lists /> : id === 'consumables' ? <Articles def={entities.consumables} user={user} /> : <Crud key={id} name={id} def={entities[id]} user={user} inline embedded newLabel={newLabel} />}
   </div>
 }

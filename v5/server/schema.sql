@@ -614,3 +614,9 @@ from assets a
 join companies co on co.id = a.company_id
 left join asset_types t on t.id = a.type_id
 group by co.name, a.company_id, t.name, a.brand, a.model;
+
+-- Versiones de los documentos impresos (código, versión y fecha de implementación), para auditoría.
+create table if not exists doc_versions(
+  id serial primary key, company_id int not null references companies on delete cascade,
+  doc_type text not null, code text not null, version text not null, valid_from date not null,
+  unique(company_id, doc_type, valid_from));
