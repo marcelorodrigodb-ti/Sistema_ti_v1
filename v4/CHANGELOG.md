@@ -1,5 +1,9 @@
 # Cambios
 
+## 4.5.0
+- **Ficha pública del equipo:** al leer el QR, sin ingresar, se ven marca, modelo, serie, estado, a quién está asignado, su área y cuándo vence la asignación. El historial sigue pidiendo ingreso.
+- **Imprimir en Zebra:** se puede elegir la velocidad de impresión.
+
 ## 4.4.0
 - **Imprimir en Zebra:** las etiquetas se envían directo a la impresora en ZPL mediante Zebra Browser Print, sin el diálogo del navegador (sin problemas de giro, escala ni tamaño de papel).
 

@@ -1515,3 +1515,10 @@ input[type=color] { width: 46px; height: 34px; padding: 2px; cursor: pointer; }
   .label-print .label { outline: 0; flex: none; }
 }
 .zebra-box { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+
+/* Ficha publica del equipo en la pantalla de ingreso. */
+.public-asset { padding: 12px 14px; border-radius: 12px; background: #ffffff26; }
+.public-asset > b { display: flex; gap: 8px; align-items: center; }
+.public-asset dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0 0; font-size: 13px; }
+.public-asset dt { opacity: .75; }
+.public-asset dd { margin: 0; text-align: right; overflow-wrap: anywhere; }

@@ -99,7 +99,7 @@ async function drawElement(g, el, data, logo, w, h, dpmm) {
 }
 
 // Convierte una fila del rollo (una o más etiquetas lado a lado) en un comando ZPL.
-export async function rowZpl(tpl, row, logo, { cols, gap, dx, dy, dpmm, inverted }) {
+export async function rowZpl(tpl, row, logo, { cols, gap, dx, dy, dpmm, inverted, speed }) {
   const width = Math.round((cols * tpl.width_mm + (cols - 1) * gap) * dpmm), height = Math.round(tpl.height_mm * dpmm)
   const canvas = document.createElement('canvas')
   canvas.width = width; canvas.height = height
@@ -134,5 +134,6 @@ export async function rowZpl(tpl, row, logo, { cols, gap, dx, dy, dpmm, inverted
       hex += v.toString(16).padStart(2, '0').toUpperCase()
     }
   }
-  return `^XA^PW${width}^LL${height}^LH0,0^PO${inverted ? 'I' : 'N'}^FO0,0^GFA,${bytes * height},${bytes * height},${bytes},${hex}^FS^XZ\n`
+  // ^PR fija la velocidad en pulgadas por segundo; sin él vale la configurada en la impresora.
+  return `^XA${speed ? '^PR' + speed : ''}^PW${width}^LL${height}^LH0,0^PO${inverted ? 'I' : 'N'}^FO0,0^GFA,${bytes * height},${bytes * height},${bytes},${hex}^FS^XZ\n`
 }

@@ -139,6 +139,26 @@ function OpenSource() {
   </div>
 }
 
+// Ficha pública del equipo leído: se muestra antes de ingresar.
+function PublicAsset({ code }) {
+  const [list, setList] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    setList(null); setError('')
+    api('/public/asset/' + encodeURIComponent(code)).then(setList).catch(e => setError(e.message))
+  }, [code])
+  if (error) return <p className="scanned">{error}</p>
+  if (!list) return null
+  if (!list.length) return <p className="scanned"><ScanLine size={16} /> No se encontró el equipo <b>{code}</b>.</p>
+  const date = v => v ? v.split('-').reverse().join('-') : '—'
+  return list.map(a => <div className="public-asset" key={a.company + a.code}>
+    <b><ScanLine size={16} /> {a.code}{a.type ? ' · ' + a.type : ''}</b>
+    <dl>{[['Empresa', a.company], ['Marca', a.brand], ['Modelo', a.model], ['Serie', a.serial], ['Estado', a.status],
+      ['Asignado a', a.person], ['Área', a.area], ['Vence la asignación', a.expires === 'pendiente' ? 'Acta pendiente de firma' : a.expires && date(a.expires)]]
+      .map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v || '—'}</dd></React.Fragment>)}</dl>
+  </div>)
+}
+
 // Pantalla de ingreso: primera configuración (solo desde el servidor), usuario y clave, segundo factor, cambio de clave
 // y accesos a escanear un equipo, instalar el certificado y ver el proyecto.
 export default function Login({ onDone }) {
@@ -213,7 +233,8 @@ export default function Login({ onDone }) {
         <div className="user-badge">{setup ? <Building2 size={30} /> : <User size={30} />}</div>
         <h2>{setup ? 'Primera configuración' : greeting}</h2>
         <p className="muted">{setup ? 'Cree su empresa y el usuario administrador.' : 'Ingrese con su usuario del sistema.'}</p>
-        {code && <p className="scanned"><ScanLine size={16} /> Equipo <b>{code}</b>: ingrese para ver su ficha.</p>}
+        {code && <PublicAsset code={code} />}
+        {code && <p className="muted">Ingrese para ver el historial completo.</p>}
         {setup && input('company', 'Nombre de la empresa', Building2, { placeholder: 'Mi empresa' })}
         {input('username', 'Usuario', User, { autoComplete: 'username', autoFocus: true, placeholder: 'Escriba su usuario' })}
         {input('password', setup ? 'Clave (10 o más, con mayúscula, minúscula y número)' : 'Clave', Lock, {

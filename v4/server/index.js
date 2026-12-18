@@ -111,6 +111,42 @@ const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.met
 // Versión instalada (la usan estado.bat y el actualizador).
 app.get('/api/version', (req, res) => res.json({ version: VERSION }))
 // Indica si falta la primera configuración.
+// Vencimiento de la asignación actual: corre desde la firma del acta de entrega o renovación, igual que en Actas.
+async function assignmentDue(company, asset) {
+  const actas = await q(`select kind, signed_at::text as signed, snapshot from actas where company_id = $1 and voided_at is null
+    and snapshot->'lines' @> jsonb_build_array(jsonb_build_object('asset_id', $2::int)) order by number desc`, [company, asset])
+  for (const a of actas) {
+    if (a.kind === 'devolucion') break
+    if (!a.signed) continue
+    const months = a.snapshot.validity_months || Math.min(...a.snapshot.lines.map(l => l.renewal_months).filter(Boolean), Infinity)
+    if (!Number.isFinite(months)) return null
+    const [y, m, d] = a.signed.slice(0, 10).split('-').map(Number)
+    return new Date(Date.UTC(y, m - 1 + months, d)).toISOString().slice(0, 10)
+  }
+  return actas.length && actas[0].kind !== 'devolucion' ? 'pendiente' : null
+}
+
+// Ficha pública del equipo (lo que se ve al leer el QR sin ingresar): solo estos datos, nunca el historial.
+// Con tope de consultas por equipo de origen, para que no se pueda recorrer el inventario probando códigos.
+const lookups = new Map()
+app.get('/api/public/asset/:code', wrap(async (req, res) => {
+  const now = Date.now()
+  if (lookups.size > 5000) lookups.clear()
+  let hits = lookups.get(req.ip)
+  if (!hits || hits.until < now) lookups.set(req.ip, hits = { n: 0, until: now + 60_000 })
+  if (++hits.n > 30) throw fail(429, 'Demasiadas consultas. Espere un minuto.')
+  const found = await q(`select a.id, a.company_id, c.name as company, a.code, t.name as type, a.brand, a.model, a.serial, a.status,
+      case when a.status = 'asignado' then p.name end as person,
+      case when a.status = 'asignado' then ar.name end as area
+    from assets a join companies c on c.id = a.company_id
+    left join asset_types t on t.id = a.type_id
+    left join people p on p.id = a.person_id
+    left join areas ar on ar.id = coalesce(p.area_id, a.owner_area_id)
+    where lower(a.code) = lower($1) or lower(a.serial) = lower($1)
+    order by c.name limit 5`, [req.params.code])
+  res.json(await Promise.all(found.map(async ({ id, company_id, ...a }) => ({ ...a, expires: a.status === 'asignado' ? await assignmentDue(company_id, id) : null }))))
+}))
+
 app.get('/api/setup', wrap(async (req, res) => res.json({ needed: await needsSetup() })))
 
 // Primera configuración: crea la empresa y el administrador. Solo desde el propio servidor y solo si no hay usuarios.

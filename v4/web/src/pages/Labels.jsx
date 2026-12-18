@@ -87,7 +87,7 @@ function Label({ tpl, data, logo, onDown, onResize, selected, scale = 1 }) {
 }
 
 // Ajustes del rollo, recordados en este navegador (dependen de la impresora conectada a este equipo).
-const ROLL = { cols: 1, gap: 0, dx: 0, dy: 0, turn: 0, dpmm: 8, inverted: false }
+const ROLL = { cols: 1, gap: 0, dx: 0, dy: 0, turn: 0, dpmm: 8, inverted: false, speed: 0 }
 const savedRoll = () => { try { return { ...ROLL, ...JSON.parse(localStorage.getItem('label-roll')) } } catch { return ROLL } }
 
 // Impresión en rollo: cuántas etiquetas hay a lo ancho, separación entre ellas y corrimiento para calibrar.
@@ -109,7 +109,7 @@ function RollPrint({ tpl, items, logo, onPrint }) {
     try {
       const printer = await findZebra()
       let zpl = ''
-      for (const row of rows) zpl += await rowZpl(tpl, row, logo, { cols, gap, dx, dy, dpmm: Number(roll.dpmm) || 8, inverted: !!roll.inverted })
+      for (const row of rows) zpl += await rowZpl(tpl, row, logo, { cols, gap, dx, dy, dpmm: Number(roll.dpmm) || 8, inverted: !!roll.inverted, speed: Number(roll.speed) || 0 })
       await sendZebra(printer, zpl)
       onPrint?.()
       notify(`Enviado a ${printer.device.name}: ${rows.length} fila(s)`)
@@ -132,6 +132,7 @@ function RollPrint({ tpl, items, logo, onPrint }) {
       <div className="roll-options">
         <Field label="Resolución"><Select clearable={false} value={Number(roll.dpmm) || 8} options={[{ id: 8, text: '203 dpi' }, { id: 12, text: '300 dpi' }]} onChange={v => set('dpmm', Number(v))} /></Field>
         <Field label="Sentido"><Select clearable={false} value={roll.inverted ? 1 : 0} options={[{ id: 0, text: 'Normal' }, { id: 1, text: 'Girado 180°' }]} onChange={v => set('inverted', Number(v) === 1)} /></Field>
+        <Field label="Velocidad"><Select clearable={false} value={Number(roll.speed) || 0} options={[{ id: 0, text: 'La de la impresora' }, { id: 2, text: 'Lenta (50 mm/s)' }, { id: 3, text: '76 mm/s' }, { id: 4, text: '102 mm/s' }, { id: 6, text: 'Rápida (152 mm/s)' }]} onChange={v => set('speed', Number(v))} /></Field>
       </div>
       <p className="muted">Requiere <a href="https://www.zebra.com/us/en/software/printer-software/browser-print.html" target="_blank" rel="noreferrer">Zebra Browser Print</a> abierto en este equipo. Usa las columnas, la separación y «Mover» de arriba.</p>
       <div className="row end"><button disabled={!items.length || sending} onClick={zebra}>{sending ? 'Enviando…' : 'Imprimir en Zebra'}</button></div>
