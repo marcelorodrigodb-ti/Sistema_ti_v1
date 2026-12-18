@@ -1475,3 +1475,24 @@ input[type=color] { width: 46px; height: 34px; padding: 2px; cursor: pointer; }
 .swnode-ports i { width: 7px; height: 7px; border-radius: 2px; background: #64748b66; } .swnode-ports i.sfp { width: 11px; }
 .swnode-ports i.used { background: #22c55e; } .swnode-ports i.trunk { background: #a855f7; }
 .app .swnode-link { position: absolute; right: -11px; top: 50%; width: 22px; height: 22px; margin-top: -11px; padding: 0; min-height: 0; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--surface); background: var(--accent); color: #fff; cursor: crosshair; touch-action: none; }
+
+/* Comprobante de ingreso manual: hoja de datos y hoja de etiquetas (recuadros de 50 x 30 mm). */
+.intake-doc { display: grid; gap: 16px; }
+.intake-doc .acta.doc table { margin-bottom: 14px; }
+.sticker-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 4mm 0; border-bottom: 1px solid #d6eaf8; break-inside: avoid; }
+.sticker-row b, .sticker-row span { display: block; } .sticker-row b { font-size: 15px; }
+.sticker-box { flex: none; box-sizing: border-box; width: 50mm; height: 30mm; display: grid; place-items: center; border: 1px dashed #64748b; border-radius: 2mm; color: #94a3b8; font-size: 11px; }
+.intake-print { display: none; }
+@media print {
+  body:has(> .intake-print) { zoom: 1; }
+  html:has(.intake-print) { zoom: 1 !important; }
+  html:has(.intake-print), html:has(.intake-print) body { background: #fff !important; min-height: 0 !important; }
+  html:has(.intake-print) body::before, html:has(.intake-print) body::after { display: none !important; }
+  body:has(> .intake-print) > *:not(.intake-print) { display: none !important; }
+  .intake-print.print-area { display: block; position: static; }
+  .intake-print .intake-doc { display: block; }
+  .intake-print .acta.doc { display: block; min-height: 0; padding: 0; border: 0; }
+  .intake-print .stickers { break-before: page; }
+  .intake-print .sticker-box, .intake-print .sticker-box * { color: #94a3b8; }
+}
+.scan-cell { display: grid; justify-items: start; gap: 6px; }

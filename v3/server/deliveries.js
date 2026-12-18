@@ -175,6 +175,37 @@ export function deliveryRoutes(app, IT, wrap) {
       res.json(out)
     } catch (e) { fs.rmSync(path.join(UPLOADS, stored), { force: true }); throw e }
   }))
+  // Comprobante de ingreso manual escaneado (PDF o imagen). Se puede reemplazar si se escaneó mal.
+  app.post('/api/guides/:id/signed', IT, wrap(async (req, res) => {
+    const name = path.basename(String(req.query.name || 'ingreso-escaneado')).slice(0, 200)
+    const chunks = []; let size = 0
+    for await (const c of req) { if ((size += c.length) > 20 * 1048576) throw fail(413, 'El archivo supera los 20 MB'); chunks.push(c) }
+    const buf = Buffer.concat(chunks)
+    const pdf = buf.subarray(0, 4).toString('latin1') === '%PDF', png = buf[0] === 0x89 && buf.subarray(1, 4).toString() === 'PNG', jpg = buf[0] === 0xff && buf[1] === 0xd8
+    if (!pdf && !png && !jpg) throw fail(400, 'Suba un PDF, PNG o JPG')
+    fs.mkdirSync(UPLOADS, { recursive: true })
+    const stored = crypto.randomUUID()
+    fs.writeFileSync(path.join(UPLOADS, stored), buf)
+    try {
+      const old = await tx(async run => {
+        const [g] = await run("select * from guides where id = $1 and company_id = $2 and kind = 'manual' for update", [whole(req.params.id, 'Ingreso'), req.company])
+        if (!g) throw fail(404, 'No existe')
+        if (g.voided_at) throw fail(400, 'El ingreso está anulado')
+        await run('update guides set signed_at = current_date, signed_file = $1, signed_name = $2 where id = $3', [stored, name, g.id])
+        await audit(req, 'Subió', 'Ingreso manual', `${g.number} · escaneado · ${name}`.slice(0, 200), [], run)
+        return g.signed_file
+      })
+      if (old) fs.rmSync(path.join(UPLOADS, old), { force: true })
+      res.json({ ok: true })
+    } catch (e) { fs.rmSync(path.join(UPLOADS, stored), { force: true }); throw e }
+  }))
+  // Descarga el comprobante de ingreso escaneado.
+  app.get('/api/guides/:id/signed', IT, wrap(async (req, res) => {
+    const [g] = await q('select number, signed_file, signed_name from guides where id = $1 and company_id = $2', [whole(req.params.id, 'Ingreso'), req.company])
+    if (!g?.signed_file) throw fail(404, 'No hay documento escaneado')
+    await audit(req, 'Descargó', 'Ingreso manual', `${g.number} · escaneado`)
+    res.download(path.join(UPLOADS, g.signed_file), g.signed_name || 'ingreso-escaneado')
+  }))
   // Descarga el acta firmada.
   app.get('/api/actas/:id/signed', allow('admin', 'ti', 'rrhh'), wrap(async (req, res) => {
     const [a] = await q('select number, signed_file, signed_name from actas where id = $1 and company_id = $2', [whole(req.params.id, 'Acta'), req.company])

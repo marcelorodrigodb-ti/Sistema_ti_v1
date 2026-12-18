@@ -340,10 +340,12 @@ app.get('/api/guides/:id', IT, wrap(async (req, res) => {
   const [guide] = await q('select * from guides where id=$1 and company_id=$2', [id, req.company])
   if (!guide) throw fail(404, 'No existe')
   if (guide.voided_by) guide.voided_by = (await q('select p.name from users u join people p on p.id=u.person_id where u.username=$1', [guide.voided_by]))[0]?.name || guide.voided_by
+  // Nombre de quien lo registró, para el comprobante impreso.
+  guide.registered_by = (await q('select p.name from users u join people p on p.id=u.person_id where u.username=$1', [guide.username]))[0]?.name || guide.username
   res.json({
     guide,
-    assets: await q(`select a.code, t.name as type, a.brand, a.model, a.serial, a.cost from assets a
-      left join asset_types t on t.id=a.type_id where a.guide_id=$1 order by a.id`, [id]),
+    assets: await q(`select a.code, t.name as type, a.brand, a.model, a.serial, a.cost, a.warranty_until, ar.name as area from assets a
+      left join asset_types t on t.id=a.type_id left join areas ar on ar.id=a.bought_area_id where a.guide_id=$1 order by a.id`, [id]),
     items: await q('select c.name, c.unit, m.qty from stock_moves m join consumables c on c.id=m.consumable_id where m.guide_id=$1 order by m.id', [id])
   })
 }))

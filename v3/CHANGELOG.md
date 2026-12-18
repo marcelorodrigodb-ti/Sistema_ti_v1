@@ -1,5 +1,9 @@
 # Cambios
 
+## 3.1.0
+- **Comprobante de ingreso manual:** hoja imprimible con el tipo de ingreso y lo registrado (documento interno, sin validez legal) y una segunda hoja con un recuadro de 50 x 30 mm por equipo para pegar su etiqueta.
+- El comprobante firmado y con las etiquetas se puede **subir escaneado** (PDF o imagen) y descargar desde la lista de ingresos.
+
 ## 3.0.0
 - **Sin duplicados:** ya no se puede crear ni renombrar un registro con un nombre repetido, sin importar mayúsculas ni espacios de más ("iPhone" e "Iphone" son el mismo modelo). Se aplica en marcas, modelos, tipos de equipo, áreas, cargos, centros de costo, proveedores, ubicaciones, listas, opciones y categorías. Dos modelos iguales sí pueden existir en marcas distintas.
 - Los datos antiguos repetidos no se tocan ni bloquean: solo se revisa al crear o al cambiar el nombre.

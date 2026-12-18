@@ -7,7 +7,7 @@ Este repositorio tiene una carpeta por versión. Cada una se instala por separad
 
 | Carpeta | Versión | Para qué |
 |---|---|---|
-| [`v3/`](v3) | **3.0.0** (actual) | Úsela para instalaciones nuevas y para actualizar. Todo lo de la v2 más la validación de nombres repetidos. |
+| [`v3/`](v3) | **3.1.0** (actual) | Úsela para instalaciones nuevas y para actualizar. Todo lo de la v2 más la validación de nombres repetidos y el comprobante de ingreso manual con hoja de etiquetas. |
 | [`v2/`](v2) | 2.2.1 | Versión anterior: actualizador, HTTP+HTTPS en el puerto 3501, tickets, mapa de switches y documentación. |
 | [`v1/`](v1) | 1.0.0 | Primera versión pública, solo por referencia histórica. |
 

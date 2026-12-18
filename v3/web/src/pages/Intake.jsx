@@ -4,6 +4,7 @@ import { api } from '../api.js'
 import { Void, removeDoc } from './Operations.jsx'
 import { Page, Table, Modal, Field, Select, DateInput, useData, run, fmtDate } from '../ui.jsx'
 import { notify } from '../system.jsx'
+import { IntakeSheets, IntakePrint } from './IntakeDoc.jsx'
 
 // Motivos de ingreso.
 const REASONS = ['Compra directa', 'Donación', 'Traspaso desde otra empresa', 'Reposición por garantía', 'Ajuste de inventario', 'Normalización de equipo', 'Otro']
@@ -22,7 +23,7 @@ const today = () => new Date().toLocaleDateString('en-CA')
 const money = v => v == null ? '—' : '$' + Number(v).toLocaleString('es-CL')
 
 // Pantalla de ingreso: arma las líneas, valida y crea el ingreso con sus equipos.
-export default function Intake({ kind, admin }) {
+export default function Intake({ kind, admin, company }) {
   const def = KINDS[kind]
   const [rows, load] = useData('/guides?kind=' + kind)
   const [cancel, setCancel] = useState(null)
@@ -36,6 +37,25 @@ export default function Intake({ kind, admin }) {
   const [detail, setDetail] = useState(null)
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState(null) // resultado de «Revisar»; cualquier cambio lo descarta
+  const [doc, setDoc] = useState(null) // comprobante abierto (solo ingreso manual)
+  const openDoc = id => run(async () => setDoc(await api('/guides/' + id)))
+  // Sube el comprobante firmado y con las etiquetas pegadas.
+  const scan = (g, e) => {
+    const file = e.target.files[0]
+    e.target.value = ''
+    if (!file) return
+    run(async () => {
+      if (file.size > 20 * 1048576) throw new Error('El archivo supera los 20 MB')
+      await api(`/guides/${g.id}/signed?` + new URLSearchParams({ name: file.name }), { method: 'POST', raw: file })
+      load()
+      notify(`Escaneado del ingreso ${g.number} guardado`)
+    })
+  }
+  const download = g => run(async () => {
+    const url = URL.createObjectURL(await api(`/guides/${g.id}/signed`, { blob: true }))
+    Object.assign(document.createElement('a'), { href: url, download: g.signed_name || g.number }).click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  })
   const set = (k, v) => { setErrors(null); setForm(s => ({ ...s, [k]: v })) }
   const empty = () => ({ number: '', date: today(), supplier_id: '', assets: [], items: [] })
   const start = values => { setErrors(null); setForm({ ...empty(), ...values }) }
@@ -80,16 +100,22 @@ export default function Intake({ kind, admin }) {
       const done = await api('/guides', { method: 'POST', body: { ...form, kind } })
       setForm(null)
       load()
-      notify(`Ingreso ${done.number} registrado`)
+      // El ingreso manual abre de inmediato su comprobante para imprimirlo.
+      if (kind === 'manual') openDoc(done.id)
+      else notify(`Ingreso ${done.number} registrado`)
     }).finally(() => setBusy(false))
   }
 
   const head = [def.number, 'Fecha', ...(kind === 'manual' ? ['Motivo'] : []), ...(kind === 'inicial' ? [] : ['Proveedor']),
-    ...(kind === 'guia' ? ['Factura', 'Orden de compra'] : []), 'Equipos', 'Unidades', 'Registrado por', 'Estado', '']
+    ...(kind === 'guia' ? ['Factura', 'Orden de compra'] : []), 'Equipos', 'Unidades', 'Registrado por', 'Estado', ...(kind === 'manual' ? ['Escaneado'] : []), '']
   const cells = g => [<b>{g.number}</b>, fmtDate(g.date), ...(kind === 'manual' ? [g.reason] : []), ...(kind === 'inicial' ? [] : [g.supplier || '—']),
     ...(kind === 'guia' ? [g.invoice || '—', g.purchase_order || '—'] : []), g.assets, g.units, g.username || '—',
     g.voided_at ? <span className="tag baja" title={g.void_reason}>Anulado</span> : <span className="tag disponible">Vigente</span>,
-    <div className="row"><button className="ghost" onClick={() => run(async () => setDetail(await api('/guides/' + g.id)))}>Ver detalle</button>
+    ...(kind === 'manual' ? [<div className="scan-cell">
+      {g.signed_file ? <button className="a-link" onClick={() => download(g)}>Ver archivo</button> : <span className="tag sign">Pendiente</span>}
+      {!g.voided_at && <label className="write btn ghost">{g.signed_file ? 'Reemplazar' : 'Subir'}<input type="file" hidden accept="application/pdf,image/png,image/jpeg" onChange={e => scan(g, e)} /></label>}
+    </div>] : []),
+    <div className="row">{kind === 'manual' && <button className="ghost" onClick={() => openDoc(g.id)}>Comprobante</button>}
       {!g.voided_at && <button className="ghost danger write" onClick={() => setCancel(g)}>Anular</button>}
       {admin && g.voided_at && <button className="ghost danger write" onClick={() => removeDoc('/guides', g, kind === 'guia' ? 'la guía' : 'el ingreso', g.number, load)}>Eliminar</button>}</div>]
 
@@ -163,6 +189,13 @@ export default function Intake({ kind, admin }) {
           <button disabled={busy}>{kind === 'inicial' ? 'Guardar carga' : 'Registrar ingreso'}</button>
         </div>
       </form>
+    </Modal>}
+
+    {doc && <Modal wide title={'Comprobante ' + doc.guide.number} onClose={() => setDoc(null)}>
+      <div className="row end"><button onClick={() => window.print()}>Imprimir / guardar PDF</button></div>
+      <p className="muted">Al imprimir use escala 100 % (tamaño real) para que los recuadros midan 50 × 30 mm.</p>
+      <IntakeSheets detail={doc} company={company} />
+      <IntakePrint detail={doc} company={company} />
     </Modal>}
 
     {detail && <Modal wide title={`${def.title} · ${detail.guide.number}`} onClose={() => setDetail(null)}>

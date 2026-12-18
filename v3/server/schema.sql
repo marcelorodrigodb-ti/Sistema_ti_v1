@@ -587,3 +587,8 @@ alter table users add column if not exists local_only boolean;
 update users set local_only = (username = 'admin') where local_only is null;
 alter table users alter column local_only set default false;
 alter table users alter column local_only set not null;
+
+-- Comprobante de ingreso manual escaneado (con las etiquetas pegadas).
+alter table guides add column if not exists signed_at date;
+alter table guides add column if not exists signed_file text;
+alter table guides add column if not exists signed_name text;
