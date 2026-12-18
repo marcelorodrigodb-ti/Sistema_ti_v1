@@ -1,5 +1,8 @@
 # Cambios
 
+## 4.3.0
+- **Etiquetas:** opción «Girar» (90° / 270°) para impresoras de rollo que sacan la etiqueta de lado.
+
 ## 4.2.1
 - **Trazabilidad:** la casilla de búsqueda entiende la dirección completa que escribe un lector de QR (antes no encontraba el equipo).
 - Al imprimir etiquetas se avisa si se entró como «localhost», porque ese QR no abre desde un celular.

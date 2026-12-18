@@ -86,7 +86,7 @@ function Label({ tpl, data, logo, onDown, onResize, selected, scale = 1 }) {
 }
 
 // Ajustes del rollo, recordados en este navegador (dependen de la impresora conectada a este equipo).
-const ROLL = { cols: 1, gap: 0, dx: 0, dy: 0 }
+const ROLL = { cols: 1, gap: 0, dx: 0, dy: 0, turn: 0 }
 const savedRoll = () => { try { return { ...ROLL, ...JSON.parse(localStorage.getItem('label-roll')) } } catch { return ROLL } }
 
 // Impresión en rollo: cuántas etiquetas hay a lo ancho, separación entre ellas y corrimiento para calibrar.
@@ -96,6 +96,9 @@ function RollPrint({ tpl, items, logo, onPrint }) {
   const set = (k, v) => setRoll(r => { const next = { ...r, [k]: v }; localStorage.setItem('label-roll', JSON.stringify(next)); return next })
   const cols = Number(roll.cols) || 1, gap = Number(roll.gap) || 0, dx = Number(roll.dx) || 0, dy = Number(roll.dy) || 0
   const width = Math.round((cols * tpl.width_mm + (cols - 1) * gap) * 10) / 10
+  // Algunas impresoras de rollo (por ejemplo Zebra) giran las páginas apaisadas: aquí se compensa enviando la página vertical.
+  const turn = Number(roll.turn) || 0, page = turn ? [tpl.height_mm, width] : [width, tpl.height_mm]
+  const turned = { 0: undefined, 90: `translate(${tpl.height_mm}mm, 0) rotate(90deg)`, 270: `translate(0, ${width}mm) rotate(-90deg)` }[turn]
   const rows = []
   for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols))
   const field = (k, label, min, max, step) => <Field label={label}><input type="number" min={min} max={max} step={step} value={roll[k]} onChange={e => set(k, e.target.value)} /></Field>
@@ -105,14 +108,18 @@ function RollPrint({ tpl, items, logo, onPrint }) {
       {cols > 1 && field('gap', 'Separación (mm)', 0, 10, 0.5)}
       {field('dx', 'Mover a la derecha (mm)', -10, 10, 0.5)}
       {field('dy', 'Mover hacia abajo (mm)', -10, 10, 0.5)}
+      <Field label="Girar"><Select clearable={false} value={turn} options={[{ id: 0, text: 'Normal' }, { id: 90, text: '90°' }, { id: 270, text: '270°' }]} onChange={v => set('turn', Number(v))} /></Field>
     </div>
     {['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && <p className="line-error">Está usando el sistema como «{location.hostname}»: el QR quedará con esa dirección y un celular no podrá abrirlo. Antes de imprimir, entre por la IP o el nombre del servidor (por ejemplo https://192.168.1.10:{location.port || 443}).</p>}
+    <p className="muted">Si la etiqueta sale de lado, cambie «Girar» a 90° (y si queda al revés, a 270°).</p>
     <p className="muted">En la impresora elija papel de {width} × {tpl.height_mm} mm, márgenes «Ninguno», escala 100 % y sin encabezados. Si sale corrido, ajuste con «Mover» (admite negativos).</p>
     <div className="row end"><button disabled={!items.length} onClick={() => { onPrint?.(); window.print() }}>Imprimir</button></div>
     {createPortal(<div className="label-print print-area">
-      <style>{`@media print { @page { size: ${width}mm ${tpl.height_mm}mm; margin: 0 } }`}</style>
-      {rows.map((row, n) => <div className="label-row" key={n} style={{ width: width + 'mm', height: tpl.height_mm + 'mm', gap: gap + 'mm' }}>
-        {row.map((data, i) => <div key={i} style={{ position: 'relative', left: dx + 'mm', top: dy + 'mm' }}><Label tpl={tpl} data={data} logo={logo} /></div>)}
+      <style>{`@media print { @page { size: ${page[0]}mm ${page[1]}mm; margin: 0 } }`}</style>
+      {rows.map((row, n) => <div className="label-page" key={n} style={{ width: page[0] + 'mm', height: page[1] + 'mm' }}>
+        <div className="label-row" style={{ width: width + 'mm', height: tpl.height_mm + 'mm', gap: gap + 'mm', transform: turned }}>
+          {row.map((data, i) => <div key={i} style={{ position: 'relative', left: dx + 'mm', top: dy + 'mm' }}><Label tpl={tpl} data={data} logo={logo} /></div>)}
+        </div>
       </div>)}
     </div>, document.body)}
   </>

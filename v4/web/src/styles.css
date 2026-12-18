@@ -1509,7 +1509,8 @@ input[type=color] { width: 46px; height: 34px; padding: 2px; cursor: pointer; }
   html:has(.label-print), html:has(.label-print) body { zoom: 1 !important; margin: 0; padding: 0; background: #fff !important; min-height: 0 !important; }
   body:has(> .label-print) > *:not(.label-print) { display: none !important; }
   .label-print.print-area { display: block; position: static; }
-  .label-print .label-row { display: flex; overflow: hidden; break-after: page; break-inside: avoid; }
-  .label-print .label-row:last-child { break-after: auto; }
+  .label-print .label-page { overflow: hidden; break-after: page; break-inside: avoid; }
+  .label-print .label-row { display: flex; overflow: hidden; transform-origin: 0 0; }
+  .label-print .label-page:last-child { break-after: auto; }
   .label-print .label { outline: 0; flex: none; }
 }
