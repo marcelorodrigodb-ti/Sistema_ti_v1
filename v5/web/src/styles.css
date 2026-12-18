@@ -973,10 +973,11 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent-text,
 .acta2 * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .acta2 > *:not(.a2-band) { margin-left: 28px; margin-right: 28px; }
 .a2-band { display: grid; grid-template-columns: 1fr 1.2fr 1fr; align-items: center; gap: 14px; background: var(--blue); color: #fff; padding: 16px 20px; margin: 20px 22px 0; border-radius: 12px; }
-.a2-logo { display: inline-block; background: #fff; border-radius: 5px; padding: 2px 6px; margin-bottom: 4px; } .a2-logo img { display: block; max-height: 18px; max-width: 60px; object-fit: contain; }
 .a2-co { display: grid; } .a2-co b { font-size: 15px; } .a2-co small { color: #dbe4ff; font-size: 11px; }
 .a2-num { text-align: center; } .a2-num h2 { margin: 0 0 4px; font-size: 15px; text-transform: uppercase; color: #fff; text-align: center; } .a2-num b { font-size: 19px; }
-.a2-code { justify-self: end; margin: 0; text-align: right; font-size: 10px; } .a2-code div { display: block; } .a2-code dt { display: inline; color: #dbe4ff; } .a2-code dt::after { content: ': '; } .a2-code dd { display: inline; margin: 0; font-weight: 700; }
+.a2-code { justify-self: end; display: grid; grid-template-columns: auto auto; margin: 0; font-size: 10px; border: 1px solid #a5b4fc; }
+.a2-code dt, .a2-code dd { margin: 0; padding: 3px 8px; text-align: left; } .a2-code dt { color: #dbe4ff; border-right: 1px solid #a5b4fc; } .a2-code dd { font-weight: 700; }
+.a2-code dt:nth-of-type(n+2), .a2-code dd:nth-of-type(n+2) { border-top: 1px solid #a5b4fc; }
 .a2-sub { margin-top: 18px; text-align: center; margin-bottom: 14px; color: #667085; }
 .a2-sec { margin: 16px 28px 8px; padding-left: 10px; border-left: 3px solid var(--blue); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--blue); line-height: 1.1; }
 .a2-data { display: grid; grid-template-columns: 150px 1fr; gap: 8px 12px; background: #f6f8fb; border-radius: 10px; padding: 12px 16px; margin-top: 0; margin-bottom: 0; }

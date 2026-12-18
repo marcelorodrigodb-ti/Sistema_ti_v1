@@ -310,10 +310,9 @@ function ActaPrint({ acta, company, versions }) {
         <b>{d.company}</b><small>{d.tagline}</small><small>{d.longDate}</small>
       </div>
       <div className="a2-num">
-        {company.logo && <span className="a2-logo"><img src={company.logo} alt={company.name} /></span>}
         <h2>{d.title}</h2><b>N° {d.number}</b>
       </div>
-      <dl className="a2-code">{d.code?.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {d.code && <dl className="a2-code">{d.code.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>}
     </header>
     <p className="a2-sub">{d.subtitle}</p>
     <h3 className="a2-sec">{d.infoTitle}</h3>

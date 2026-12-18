@@ -273,24 +273,27 @@ function buildActa(doc, logo, mark) {
   newPage(true)
   const SIDE = WD * .32, MID = WD - SIDE * 2 - 24
   const company = wrap(doc.company, SIDE - 14, 12, true), tagline = wrap(doc.tagline, SIDE - 14, 7.5, false), title = wrap(doc.title.toUpperCase(), MID, 11.5, true)
-  const left = company.length * 14 + tagline.length * 10 + 11, logoRow = logo ? 24 : 0 // alto que ocupa el logo
-  const band = Math.max(72, left + 24, title.length * 14 + logoRow + 46)
+  const left = company.length * 14 + tagline.length * 10 + 11
+  const band = Math.max(72, left + 24, title.length * 14 + 46)
   rbox(X, 36, WD, band, 8, BLUE)
   let at = 36 + (band - left) / 2
   for (const l of company) { text(l, X + 14, at + 11, { size: 12, bold: true, color: '#ffffff' }); at += 14 }
   for (const l of tagline) { text(l, X + 14, at + 8, { size: 7.5, color: PALE_BLUE }); at += 10 }
   text(doc.longDate, X + 14, at + 9, { size: 8, color: PALE_BLUE })
-  at = 36 + (band - (logoRow + title.length * 14 + 20)) / 2
-  // Logo pequeño, centrado sobre el título.
-  if (logo) {
-    const scale = Math.min(46 / logo.w, 14 / logo.h), w = logo.w * scale, h = logo.h * scale
-    rbox((W - w - 10) / 2, at, w + 10, 19, 4, '#ffffff')
-    page.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${((W - w) / 2).toFixed(2)} ${(H - (at + 9.5 - h / 2) - h).toFixed(2)} cm /Logo Do Q`)
-    at += logoRow
-  }
+  at = 36 + (band - (title.length * 14 + 20)) / 2
   for (const l of title) { text(l, W / 2, at + 11, { size: 11.5, bold: true, color: '#ffffff', align: 'center' }); at += 14 }
   text(`N° ${doc.number}`, W / 2, at + 17, { size: 15, bold: true, color: '#ffffff', align: 'center' })
-  doc.code?.forEach(([k, v], i) => text(`${k}: ${v}`, W - X - 14, 36 + band / 2 - 9 + i * 12, { size: 7.5, color: '#ffffff', align: 'right' }))
+  // Tabla del código a la derecha: títulos en la primera columna y datos en la segunda.
+  if (doc.code) {
+    const c1 = Math.max(...doc.code.map(([k]) => widthOf(k, 7.5, false))) + 12, c2 = Math.max(...doc.code.map(([, v]) => widthOf(v, 7.5, true))) + 12
+    const x = W - X - 14 - c1 - c2, top = 36 + (band - 45) / 2, v = y0 => (H - y0).toFixed(2), stroke = `${rgb('#a5b4fc')} RG 0.6 w`
+    page.push(`${stroke} ${x.toFixed(2)} ${v(top + 45)} ${(c1 + c2).toFixed(2)} 45 re S ${(x + c1).toFixed(2)} ${v(top)} m ${(x + c1).toFixed(2)} ${v(top + 45)} l S`)
+    doc.code.forEach(([k, value], i) => {
+      if (i) page.push(`${stroke} ${x.toFixed(2)} ${v(top + i * 15)} m ${(x + c1 + c2).toFixed(2)} ${v(top + i * 15)} l S`)
+      text(k, x + 6, top + i * 15 + 10, { size: 7.5, color: PALE_BLUE })
+      text(value, x + c1 + 6, top + i * 15 + 10, { size: 7.5, bold: true, color: '#ffffff' })
+    })
+  }
 
   // Descripción del documento
   y = 36 + band + 22

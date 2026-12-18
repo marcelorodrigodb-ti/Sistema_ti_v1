@@ -20,7 +20,7 @@ export function docVersion(versions, type, date) {
 // Casillas [título, valor] que se imprimen en el documento.
 export function docCode(versions, type, date) {
   const v = docVersion(versions, type, date)
-  return v ? [['Código', v.code], ['Versión', v.version], ['Fecha de implementación', fmtDate(v.valid_from)]] : null
+  return v ? [['Código', v.code], ['Versión', v.version], ['Fecha versión', fmtDate(v.valid_from)]] : null
 }
 
 // Cuadrícula que va en la parte superior del documento.
