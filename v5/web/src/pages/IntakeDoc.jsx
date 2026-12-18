@@ -1,6 +1,6 @@
 // Comprobante imprimible de un ingreso manual: la hoja 1 muestra lo registrado y la hoja 2 lista los equipos
 // con un espacio de 50 x 30 mm por cada uno para pegar su etiqueta de inventario. Es un documento interno, sin validez legal.
-import { docCode } from '../docVersions.js'
+import { docCode, DocGrid } from '../docVersions.js'
 import React from 'react'
 import { createPortal } from 'react-dom'
 import { fmtDate } from '../ui.jsx'
@@ -11,11 +11,10 @@ const money = v => v == null ? '—' : '$' + Number(v).toLocaleString('es-CL')
 const model = a => [a.brand, a.model].filter(Boolean).join(' ') || '—'
 
 // Encabezado común de las dos hojas: título, número, fecha y logo de la empresa.
-const Head = ({ company, title, guide, code }) => <header className="doc-head">
+const Head = ({ company, title, guide, code }) => <><DocGrid code={code} /><header className="doc-head">
   <div><h2>{title}</h2><p><strong>N° {guide.number}</strong><br />{fmtDate(guide.date)}</p></div>
   {company?.logo ? <img src={company.logo} alt={company.name} /> : <b>{company?.name}</b>}
-  {code && <p className="doc-code">{code.map(l => <span key={l}>{l}</span>)}</p>}
-</header>
+</header></>
 
 // Las dos hojas del comprobante.
 export function IntakeSheets({ detail, company, versions }) {

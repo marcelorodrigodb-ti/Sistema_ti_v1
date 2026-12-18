@@ -83,6 +83,17 @@ function stamp(page, mark) {
     `BT /B ${bottom.toFixed(1)} Tf ${(-widthOf(name, bottom, true) / 2).toFixed(2)} -${(bottom + 6).toFixed(1)} Td (${encode(name)}) Tj ET Q`)
 }
 
+// Cuadrícula de código, versión y fecha de implementación.
+function grid(page, text, code, x, top, width) {
+  const w = width / code.length, at = v => (H - v).toFixed(2)
+  page.push(`0.945 0.961 0.976 rg ${x} ${at(top + 12)} ${width} 12 re f`, `0.580 0.639 0.722 RG 0.6 w ${x} ${at(top + 28)} ${width} 28 re S ${x} ${at(top + 12)} m ${x + width} ${at(top + 12)} l S`)
+  code.forEach(([title, value], i) => {
+    if (i) page.push(`0.580 0.639 0.722 RG 0.6 w ${(x + w * i).toFixed(2)} ${at(top)} m ${(x + w * i).toFixed(2)} ${at(top + 28)} l S`)
+    text(title.toUpperCase(), x + w * (i + .5), top + 8.5, { size: 6.5, bold: true, color: '#000000', align: 'center' })
+    text(value, x + w * (i + .5), top + 23, { size: 9, bold: true, color: '#000000', align: 'center' })
+  })
+}
+
 // Arma las páginas de una hoja de entrega o documento tipo tabla.
 function build(doc, logo, mark) {
   const pages = []
@@ -109,7 +120,6 @@ function build(doc, logo, mark) {
     const scale = Math.min(94 / logo.w, 29 / logo.h), w = logo.w * scale, h = logo.h * scale
     page.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${((W - w) / 2).toFixed(2)} ${(H - (y + 25 - h / 2) - h).toFixed(2)} cm /Logo Do Q`)
   } else text(doc.company, W / 2, y + 30, { size: 12, bold: true, align: 'center' })
-  doc.code?.forEach((l, i) => text(l, W - M, y + 14 + i * 13, { size: 8.5, color: GREY, align: 'right' }))
   y += 60
   line(M, W - M, y)
   y += 14
@@ -217,6 +227,7 @@ function build(doc, logo, mark) {
 
   pages.forEach((content, i) => {
     page = content
+    if (doc.code) grid(page, text, doc.code, M, 26, WIDE)
     // Marca de agua cruzada y translúcida: «COPIA» y debajo a quién corresponde.
     if (mark) stamp(page, mark)
     line(M, W - M, H - M - 16)
@@ -246,37 +257,38 @@ function buildActa(doc, logo, mark) {
       + ` ${x + w} ${b + h - r + k} ${x + w - r + k} ${b + h} ${x + w - r} ${b + h} c ${x + r} ${b + h} l ${x + r - k} ${b + h} ${x} ${b + h - r + k} ${x} ${b + h - r} c ${x} ${b + r} l ${x} ${b + r - k} ${x + r - k} ${b} ${x + r} ${b} c h ${stroke ? 'B' : 'f'}`)
   }
   const section = (title, top) => { page.push(`${rgb(BLUE)} rg ${X} ${(H - top - 2).toFixed(2)} 3 11 re f`); text(title, X + 10, top + 7, { size: 9, bold: true, color: BLUE, space: .4 }) }
+  const O = doc.code ? 30 : 0 // la cuadrícula empuja el diseño hacia abajo
   const newPage = first => {
     page = []; pages.push(page)
+    if (doc.code) grid(page, text, doc.code, X, 24, WD)
     if (first) return
-    rbox(X, 36, WD, 26, 6, BLUE)
-    text(`${doc.company} · Acta ${doc.number}`, X + 14, 53, { size: 10, bold: true, color: '#ffffff' })
-    y = 86
+    rbox(X, 36 + O, WD, 26, 6, BLUE)
+    text(`${doc.company} · Acta ${doc.number}`, X + 14, 53 + O, { size: 10, bold: true, color: '#ffffff' })
+    y = 86 + O
   }
   const room = need => { if (y + need > LIMIT) newPage() }
 
   // Banda de encabezado
   newPage(true)
-  rbox(X, 36, WD, 66, 8, BLUE)
+  rbox(X, 36 + O, WD, 66, 8, BLUE)
   let nameX = X + 14
   if (logo) {
-    rbox(X + 14, 51, 64, 36, 6, '#ffffff')
+    rbox(X + 14, 51 + O, 64, 36, 6, '#ffffff')
     const scale = Math.min(54 / logo.w, 26 / logo.h), w = logo.w * scale, h = logo.h * scale
-    page.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${(X + 14 + (64 - w) / 2).toFixed(2)} ${(H - (51 + 18 - h / 2) - h).toFixed(2)} cm /Logo Do Q`)
+    page.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${(X + 14 + (64 - w) / 2).toFixed(2)} ${(H - (51 + O + 18 - h / 2) - h).toFixed(2)} cm /Logo Do Q`)
     nameX = X + 92
   }
-  text(doc.company, nameX, 67, { size: 15, bold: true, color: '#ffffff' })
-  text(doc.tagline, nameX, 82, { size: 8.5, color: PALE_BLUE })
-  text('ACTA N°', W - X - 14, 57, { size: 8, color: PALE_BLUE, align: 'right', space: 1 })
-  text(doc.number, W - X - 14, 73, { size: 16, bold: true, color: '#ffffff', align: 'right' })
-  text(doc.longDate, W - X - 14, 89, { size: 8.5, color: PALE_BLUE, align: 'right' })
+  text(doc.company, nameX, 67 + O, { size: 15, bold: true, color: '#ffffff' })
+  text(doc.tagline, nameX, 82 + O, { size: 8.5, color: PALE_BLUE })
+  text('ACTA N°', W - X - 14, 57 + O, { size: 8, color: PALE_BLUE, align: 'right', space: 1 })
+  text(doc.number, W - X - 14, 73 + O, { size: 16, bold: true, color: '#ffffff', align: 'right' })
+  text(doc.longDate, W - X - 14, 89 + O, { size: 8.5, color: PALE_BLUE, align: 'right' })
 
   // Título y subtítulo
-  y = 128
+  y = 128 + O
   for (const l of wrap(doc.title.toUpperCase(), WD, 14, true)) { text(l, X, y, { size: 14, bold: true }); y += 17 }
   y -= 2
   for (const l of wrap(doc.subtitle, WD, 9.5, false)) { text(l, X, y, { size: 9.5, color: MUTE }); y += 12 }
-  if (doc.code) { text(doc.code.join('   ·   '), X, y + 2, { size: 8, color: MUTE }); y += 12 }
   y += 14
 
   // Datos de la persona

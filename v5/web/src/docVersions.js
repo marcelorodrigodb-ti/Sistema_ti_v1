@@ -1,5 +1,6 @@
 // Versionado de documentos para auditoría: cada tipo tiene código, versión y fecha de implementación.
 // Un documento usa la versión que regía en SU fecha, así al reimprimirlo sale igual que cuando se generó.
+import React from 'react'
 import { fmtDate } from './ui.jsx'
 
 export const DOC_TYPES = [
@@ -16,8 +17,12 @@ export function docVersion(versions, type, date) {
   return (versions || []).filter(v => v.doc_type === type && v.valid_from <= day).sort((a, b) => b.valid_from.localeCompare(a.valid_from))[0] || null
 }
 
-// Líneas que se imprimen en el documento.
+// Casillas [título, valor] que se imprimen en el documento.
 export function docCode(versions, type, date) {
   const v = docVersion(versions, type, date)
-  return v ? [`Código: ${v.code}`, `Versión: ${v.version}`, `Implementación: ${fmtDate(v.valid_from)}`] : null
+  return v ? [['Código', v.code], ['Versión', v.version], ['Fecha de implementación', fmtDate(v.valid_from)]] : null
 }
+
+// Cuadrícula que va en la parte superior del documento.
+export const DocGrid = ({ code }) => code ? React.createElement('div', { className: 'doc-grid' },
+  code.map(([title, value]) => React.createElement('div', { key: title }, React.createElement('small', null, title), React.createElement('b', null, value)))) : null
