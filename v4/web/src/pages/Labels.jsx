@@ -1,6 +1,7 @@
 // Diseñador de etiquetas: elementos (texto, QR, código de barras, logo) que se arrastran sobre la etiqueta, plantillas guardadas e impresión.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { findZebra, sendZebra, rowZpl } from '../zebra.js'
 import QRCode from 'qrcode'
 import JsBarcode from 'jsbarcode'
 import { Copy, Trash2, ChevronsUp, ChevronsDown, AlignCenterHorizontal, AlignCenterVertical, Undo2, Search } from 'lucide-react'
@@ -86,7 +87,7 @@ function Label({ tpl, data, logo, onDown, onResize, selected, scale = 1 }) {
 }
 
 // Ajustes del rollo, recordados en este navegador (dependen de la impresora conectada a este equipo).
-const ROLL = { cols: 1, gap: 0, dx: 0, dy: 0, turn: 0 }
+const ROLL = { cols: 1, gap: 0, dx: 0, dy: 0, turn: 0, dpmm: 8, inverted: false }
 const savedRoll = () => { try { return { ...ROLL, ...JSON.parse(localStorage.getItem('label-roll')) } } catch { return ROLL } }
 
 // Impresión en rollo: cuántas etiquetas hay a lo ancho, separación entre ellas y corrimiento para calibrar.
@@ -101,6 +102,19 @@ function RollPrint({ tpl, items, logo, onPrint }) {
   const turned = { 0: undefined, 90: `translate(${tpl.height_mm}mm, 0) rotate(90deg)`, 270: `translate(0, ${width}mm) rotate(-90deg)` }[turn]
   const rows = []
   for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols))
+  const [sending, setSending] = useState(false)
+  // Envía las filas directo a la Zebra (ZPL), sin pasar por el diálogo de impresión.
+  const zebra = () => run(async () => {
+    setSending(true)
+    try {
+      const printer = await findZebra()
+      let zpl = ''
+      for (const row of rows) zpl += await rowZpl(tpl, row, logo, { cols, gap, dx, dy, dpmm: Number(roll.dpmm) || 8, inverted: !!roll.inverted })
+      await sendZebra(printer, zpl)
+      onPrint?.()
+      notify(`Enviado a ${printer.device.name}: ${rows.length} fila(s)`)
+    } finally { setSending(false) }
+  })
   const field = (k, label, min, max, step) => <Field label={label}><input type="number" min={min} max={max} step={step} value={roll[k]} onChange={e => set(k, e.target.value)} /></Field>
   return <>
     <div className="roll-options">
@@ -113,7 +127,16 @@ function RollPrint({ tpl, items, logo, onPrint }) {
     {['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && <p className="line-error">Está usando el sistema como «{location.hostname}»: el QR quedará con esa dirección y un celular no podrá abrirlo. Antes de imprimir, entre por la IP o el nombre del servidor (por ejemplo https://192.168.1.10:{location.port || 443}).</p>}
     <p className="muted">Si la etiqueta sale de lado, cambie «Girar» a 90° (y si queda al revés, a 270°).</p>
     <p className="muted">En la impresora elija papel de {width} × {tpl.height_mm} mm, márgenes «Ninguno», escala 100 % y sin encabezados. Si sale corrido, ajuste con «Mover» (admite negativos).</p>
-    <div className="row end"><button disabled={!items.length} onClick={() => { onPrint?.(); window.print() }}>Imprimir</button></div>
+    <div className="zebra-box">
+      <b>Impresora Zebra (directo, recomendado)</b>
+      <div className="roll-options">
+        <Field label="Resolución"><Select clearable={false} value={Number(roll.dpmm) || 8} options={[{ id: 8, text: '203 dpi' }, { id: 12, text: '300 dpi' }]} onChange={v => set('dpmm', Number(v))} /></Field>
+        <Field label="Sentido"><Select clearable={false} value={roll.inverted ? 1 : 0} options={[{ id: 0, text: 'Normal' }, { id: 1, text: 'Girado 180°' }]} onChange={v => set('inverted', Number(v) === 1)} /></Field>
+      </div>
+      <p className="muted">Requiere <a href="https://www.zebra.com/us/en/software/printer-software/browser-print.html" target="_blank" rel="noreferrer">Zebra Browser Print</a> abierto en este equipo. Usa las columnas, la separación y «Mover» de arriba.</p>
+      <div className="row end"><button disabled={!items.length || sending} onClick={zebra}>{sending ? 'Enviando…' : 'Imprimir en Zebra'}</button></div>
+    </div>
+    <div className="row end"><button className="ghost" disabled={!items.length} onClick={() => { onPrint?.(); window.print() }}>Imprimir con el navegador</button></div>
     {createPortal(<div className="label-print print-area">
       <style>{`@media print { @page { size: ${page[0]}mm ${page[1]}mm; margin: 0 } }`}</style>
       {rows.map((row, n) => <div className="label-page" key={n} style={{ width: page[0] + 'mm', height: page[1] + 'mm' }}>

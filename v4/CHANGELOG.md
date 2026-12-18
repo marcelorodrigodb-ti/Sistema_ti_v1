@@ -1,5 +1,8 @@
 # Cambios
 
+## 4.4.0
+- **Imprimir en Zebra:** las etiquetas se envían directo a la impresora en ZPL mediante Zebra Browser Print, sin el diálogo del navegador (sin problemas de giro, escala ni tamaño de papel).
+
 ## 4.3.0
 - **Etiquetas:** opción «Girar» (90° / 270°) para impresoras de rollo que sacan la etiqueta de lado.
 

@@ -1514,3 +1514,4 @@ input[type=color] { width: 46px; height: 34px; padding: 2px; cursor: pointer; }
   .label-print .label-page:last-child { break-after: auto; }
   .label-print .label { outline: 0; flex: none; }
 }
+.zebra-box { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
