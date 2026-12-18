@@ -973,7 +973,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent-text,
 .acta2 * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .acta2 > *:not(.a2-band) { margin-left: 28px; margin-right: 28px; }
 .a2-band { display: grid; grid-template-columns: 1fr 1.2fr 1fr; align-items: center; gap: 14px; background: var(--blue); color: #fff; padding: 16px 20px; margin: 20px 22px 0; border-radius: 12px; }
-.a2-logo { background: #fff; border-radius: 8px; padding: 5px 8px; justify-self: start; margin-bottom: 6px; } .a2-logo img { display: block; max-height: 30px; max-width: 90px; object-fit: contain; }
+.a2-logo { display: inline-block; background: #fff; border-radius: 5px; padding: 2px 6px; margin-bottom: 4px; } .a2-logo img { display: block; max-height: 18px; max-width: 60px; object-fit: contain; }
 .a2-co { display: grid; } .a2-co b { font-size: 15px; } .a2-co small { color: #dbe4ff; font-size: 11px; }
 .a2-num { text-align: center; } .a2-num h2 { margin: 0 0 4px; font-size: 15px; text-transform: uppercase; color: #fff; text-align: center; } .a2-num b { font-size: 19px; }
 .a2-code { justify-self: end; margin: 0; text-align: right; font-size: 10px; } .a2-code div { display: block; } .a2-code dt { display: inline; color: #dbe4ff; } .a2-code dt::after { content: ': '; } .a2-code dd { display: inline; margin: 0; font-weight: 700; }
