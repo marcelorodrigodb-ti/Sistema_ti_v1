@@ -1,5 +1,6 @@
 // Diseñador de etiquetas: elementos (texto, QR, código de barras, logo) que se arrastran sobre la etiqueta, plantillas guardadas e impresión.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import QRCode from 'qrcode'
 import JsBarcode from 'jsbarcode'
 import { Copy, Trash2, ChevronsUp, ChevronsDown, AlignCenterHorizontal, AlignCenterVertical, Undo2, Search } from 'lucide-react'
@@ -82,6 +83,38 @@ function Label({ tpl, data, logo, onDown, onResize, selected, scale = 1 }) {
       {onResize && selected === i && <i className="rh" onPointerDown={e => onResize(e, i)} />}
     </div>)}
   </div>
+}
+
+// Ajustes del rollo, recordados en este navegador (dependen de la impresora conectada a este equipo).
+const ROLL = { cols: 1, gap: 0, dx: 0, dy: 0 }
+const savedRoll = () => { try { return { ...ROLL, ...JSON.parse(localStorage.getItem('label-roll')) } } catch { return ROLL } }
+
+// Impresión en rollo: cuántas etiquetas hay a lo ancho, separación entre ellas y corrimiento para calibrar.
+// Cada página impresa es una fila completa del rollo (2 columnas de 50 × 30 mm = página de 100 × 30 mm).
+function RollPrint({ tpl, items, logo, onPrint }) {
+  const [roll, setRoll] = useState(savedRoll)
+  const set = (k, v) => setRoll(r => { const next = { ...r, [k]: v }; localStorage.setItem('label-roll', JSON.stringify(next)); return next })
+  const cols = Number(roll.cols) || 1, gap = Number(roll.gap) || 0, dx = Number(roll.dx) || 0, dy = Number(roll.dy) || 0
+  const width = Math.round((cols * tpl.width_mm + (cols - 1) * gap) * 10) / 10
+  const rows = []
+  for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols))
+  const field = (k, label, min, max, step) => <Field label={label}><input type="number" min={min} max={max} step={step} value={roll[k]} onChange={e => set(k, e.target.value)} /></Field>
+  return <>
+    <div className="roll-options">
+      <Field label="Etiquetas a lo ancho"><Select clearable={false} value={cols} options={[{ id: 1, text: '1 columna' }, { id: 2, text: '2 columnas' }, { id: 3, text: '3 columnas' }]} onChange={v => set('cols', Number(v))} /></Field>
+      {cols > 1 && field('gap', 'Separación (mm)', 0, 10, 0.5)}
+      {field('dx', 'Mover a la derecha (mm)', -10, 10, 0.5)}
+      {field('dy', 'Mover hacia abajo (mm)', -10, 10, 0.5)}
+    </div>
+    <p className="muted">En la impresora elija papel de {width} × {tpl.height_mm} mm, márgenes «Ninguno», escala 100 % y sin encabezados. Si sale corrido, ajuste con «Mover» (admite negativos).</p>
+    <div className="row end"><button disabled={!items.length} onClick={() => { onPrint?.(); window.print() }}>Imprimir</button></div>
+    {createPortal(<div className="label-print print-area">
+      <style>{`@media print { @page { size: ${width}mm ${tpl.height_mm}mm; margin: 0 } }`}</style>
+      {rows.map((row, n) => <div className="label-row" key={n} style={{ width: width + 'mm', height: tpl.height_mm + 'mm', gap: gap + 'mm' }}>
+        {row.map((data, i) => <div key={i} style={{ position: 'relative', left: dx + 'mm', top: dy + 'mm' }}><Label tpl={tpl} data={data} logo={logo} /></div>)}
+      </div>)}
+    </div>, document.body)}
+  </>
 }
 
 // Plantilla en blanco.
@@ -357,9 +390,9 @@ export default function Labels({ company }) {
       </div>
     </div>
     {printing && <Modal wide title="Etiquetas" onClose={() => setPrinting(false)}>
-      <style>{`@media print { @page { size: ${tpl.width_mm}mm ${tpl.height_mm}mm; margin: 0 } }`}</style>
-      <div className="print-area labels">{toPrint.flatMap(a => Array.from({ length: copies }, (_, n) => <Label key={a.id + '-' + n} tpl={tpl} data={dataFor(a)} logo={company.logo} />))}</div>
-      <div className="row end"><button onClick={() => { api('/print', { method: 'POST', body: { labels: chosen.length * copies } }).catch(() => {}); window.print() }}>Imprimir</button></div>
+      <div className="labels">{toPrint.flatMap(a => Array.from({ length: copies }, (_, n) => <Label key={a.id + '-' + n} tpl={tpl} data={dataFor(a)} logo={company.logo} />))}</div>
+      <RollPrint tpl={tpl} logo={company.logo} items={toPrint.flatMap(a => Array.from({ length: copies }, () => dataFor(a)))}
+        onPrint={() => api('/print', { method: 'POST', body: { labels: chosen.length * copies } }).catch(() => {})} />
     </Modal>}
   </Page>
 }
@@ -381,10 +414,9 @@ export function PrintLabels({ asset, company, onClose }) {
         <Field label="Copias"><input type="number" min="1" max="20" value={copies} onChange={e => setCopies(Math.min(20, Math.max(1, Number(e.target.value) || 1)))} /></Field>
       </div>
       {tpl && <>
-        <style>{`@media print { @page { size: ${tpl.width_mm}mm ${tpl.height_mm}mm; margin: 0 } }`}</style>
         <div className="canvas lbl-preview"><div style={{ zoom: Math.min(3, Math.max(1, 360 / (tpl.width_mm * MM))) }}><Label tpl={tpl} data={data} logo={company.logo} /></div></div>
-        <div className="print-area labels lbl-print">{Array.from({ length: copies }, (_, n) => <Label key={n} tpl={tpl} data={data} logo={company.logo} />)}</div>
-        <div className="row end"><button onClick={() => { api('/print', { method: 'POST', body: { labels: copies } }).catch(() => {}); window.print() }}>Imprimir</button></div></>}
+        <RollPrint tpl={tpl} logo={company.logo} items={data ? Array.from({ length: copies }, () => data) : []}
+          onPrint={() => api('/print', { method: 'POST', body: { labels: copies } }).catch(() => {})} /></>}
     </>}
   </Modal>
 }
