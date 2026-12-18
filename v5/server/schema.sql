@@ -593,14 +593,24 @@ alter table guides add column if not exists signed_at date;
 alter table guides add column if not exists signed_file text;
 alter table guides add column if not exists signed_name text;
 
--- Stock general por ítem (consumibles, accesorios y periféricos), para consultar o conectar reportes desde PostgreSQL.
+-- Stock general por ítem, para consultar o conectar reportes desde PostgreSQL. Consumibles, accesorios y periféricos
+-- van por cantidad; los activos se cuentan por tipo, marca y modelo (stock = disponibles; el total no incluye bajas).
 create or replace view v_stock as
 select co.name as empresa, c.company_id, c.id as item_id, c.name as item, c.category as categoria, c.kind as tipo, c.sku,
   c.unit as unidad, c.stock, c.min_stock as stock_minimo, c.stock <= c.min_stock as bajo_minimo,
   coalesce(sum(m.qty) filter (where m.qty > 0 and not m.voided), 0)::int as ingresado,
   coalesce(-sum(m.qty) filter (where m.qty < 0 and not m.voided), 0)::int as entregado,
-  c.active as activo
+  c.active as activo, null::int as asignados, null::int as en_reparacion, c.stock as total
 from consumables c
 join companies co on co.id = c.company_id
 left join stock_moves m on m.consumable_id = c.id
-group by co.name, c.id;
+group by co.name, c.id
+union all
+select co.name, a.company_id, null::int, coalesce(nullif(concat_ws(' ', t.name, a.brand, a.model), ''), 'Sin tipo'), 'activo', t.name, null,
+  'un', (count(*) filter (where a.status = 'disponible'))::int, null::int, null::boolean, null::int, null::int,
+  true, (count(*) filter (where a.status = 'asignado'))::int, (count(*) filter (where a.status = 'reparacion'))::int,
+  (count(*) filter (where a.status <> 'baja'))::int
+from assets a
+join companies co on co.id = a.company_id
+left join asset_types t on t.id = a.type_id
+group by co.name, a.company_id, t.name, a.brand, a.model;

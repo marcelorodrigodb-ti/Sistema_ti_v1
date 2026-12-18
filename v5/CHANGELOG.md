@@ -2,7 +2,7 @@
 
 ## 5.0.0
 - **Eliminar movimientos por activo** (solo administrador): en la ficha del equipo borra sus entregas, renovaciones, devoluciones y anulaciones, y lo saca de las actas. No se puede deshacer; queda registrado en la auditoría.
-- **Vista `v_stock` en PostgreSQL:** stock, mínimo, ingresado y entregado por cada consumible, accesorio y periférico.
+- **Vista `v_stock` en PostgreSQL:** stock, mínimo, ingresado y entregado por cada consumible, accesorio y periférico. Incluye los activos contados por tipo, marca y modelo (disponibles, asignados, en reparación y total).
 
 ## 4.5.0
 - **Ficha pública del equipo:** al leer el QR, sin ingresar, se ven marca, modelo, serie, estado, a quién está asignado, su área y cuándo vence la asignación. El historial sigue pidiendo ingreso.
