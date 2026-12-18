@@ -3,7 +3,7 @@
 Gestión para el área de TI sobre **Windows Server**: inventario de equipos, actas, tickets, redes y respaldos.
 Node.js + React + PostgreSQL. Licencia AGPL-3.0.
 
-**Versión actual: 5.1.0** · [Cambios](CHANGELOG.md)
+**Versión actual: 5.1.0** · Está en la carpeta [`v5`](v5) · [Cambios](v5/CHANGELOG.md)
 
 1. [Instalación](#1-instalación)
 2. [Actualización](#2-actualización)
@@ -26,8 +26,8 @@ Todo se hace **en el servidor**, con una cuenta de administrador. Tiempo aproxim
 
 ### Pasos
 
-1. **Descargar:** botón *Code → Download ZIP* y descomprimir en una ruta definitiva, por ejemplo `C:\sistema_ti` (la tarea programada queda apuntando ahí).
-2. **Instalar:** clic derecho en `instalar.bat` → *Ejecutar como administrador*. Pide una sola clave, la de `postgres`, y hace todo: verifica requisitos, crea la base y el usuario `sistema_ti` (solo `localhost`), instala dependencias, compila, genera el certificado, abre el puerto 3501 para redes internas y deja el sistema iniciando con Windows.
+1. **Descargar:** botón *Code → Download ZIP* y descomprimir en una ruta definitiva, por ejemplo `C:\sistema_ti`; todo está en la carpeta `v5` (la tarea programada queda apuntando ahí).
+2. **Instalar:** en la carpeta `v5`, clic derecho en `instalar.bat` → *Ejecutar como administrador*. Pide una sola clave, la de `postgres`, y hace todo: verifica requisitos, crea la base y el usuario `sistema_ti` (solo `localhost`), instala dependencias, compila, genera el certificado, abre el puerto 3501 para redes internas y deja el sistema iniciando con Windows.
 3. **Primer inicio:** en el propio servidor abrir `https://localhost:3501`, aceptar el aviso del certificado y crear la empresa y el administrador (clave de 10 caracteres o más, con mayúsculas, minúsculas y números). Desde otros equipos no se puede crear el administrador.
 4. **Usar desde otros equipos:** `https://IP-DEL-SERVIDOR:3501`.
 
@@ -39,7 +39,7 @@ El sistema parte **vacío**. Orden sugerido para cargarlo:
 4. Equipos.
 5. Textos de actas y, si su auditoría lo pide, código y versión de los documentos.
 
-La instalación paso a paso, archivo por archivo, está en [INSTALACION.md](INSTALACION.md).
+La instalación paso a paso, archivo por archivo, está en [v5/INSTALACION.md](v5/INSTALACION.md).
 
 ---
 
@@ -52,7 +52,7 @@ La actualización **no borra datos**: conserva la base, `.env`, certificados, ar
 
 Busca la última versión, respalda la base y los archivos, actualiza y, si algo falla, vuelve sola a la versión anterior. Al terminar, el menú muestra la versión instalada.
 
-**Desde una versión 2 o 3** (no tienen ese acceso): descargue el repositorio (*Code → Download ZIP*), descomprímalo y haga doble clic en el `ACTUALIZAR.bat` de la descarga. Encuentra su sistema instalado y lo actualiza.
+**Desde una versión 2 o 3** (no tienen ese acceso): descargue el repositorio (*Code → Download ZIP*), descomprímalo y haga doble clic en `v5\ACTUALIZAR.bat` de la descarga. Encuentra su sistema instalado y lo actualiza.
 
 Sin internet en el servidor, el actualizador le pide elegir el ZIP descargado en otro equipo.
 
@@ -99,13 +99,13 @@ Sin internet en el servidor, el actualizador le pide elegir el ZIP descargado en
 - Panel y reportes; libreta documental.
 - Vista `data.v_stock` en PostgreSQL con el stock de insumos, accesorios, periféricos y activos.
 
-El detalle de cada uso está en [flujos de trabajo](docs/FLUJOS_DE_TRABAJO.md) y, para quien quiera modificar el código, en [flujos de código](docs/FLUJOS_DE_CODIGO.md).
+El detalle de cada uso está en [flujos de trabajo](v5/docs/FLUJOS_DE_TRABAJO.md) y, para quien quiera modificar el código, en [flujos de código](v5/docs/FLUJOS_DE_CODIGO.md).
 
 ---
 
 ## 4. Configuración y ayuda
 
-### Uso diario (carpeta `instalador`)
+### Uso diario (carpeta `v5\instalador`)
 
 `iniciar.bat` · `detener.bat` · `estado.bat` · `respaldar.bat` · `actualizar.bat` · `desinstalar.bat`
 

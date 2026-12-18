@@ -20,7 +20,7 @@ Todo se hace **en el servidor**, con una cuenta de administrador. Tiempo aproxim
 3. **Primer inicio.** En el propio servidor abrir `https://localhost:3501` (aceptar el aviso del certificado) y crear la empresa y el administrador. La clave debe tener 10 caracteres o más, con mayúsculas, minúsculas y números.
 4. **Usar desde otros equipos:** `https://IP-DEL-SERVIDOR:3501`. Para quitar el aviso del certificado, instalar el `ca.crt` que se descarga desde la pantalla de ingreso.
 
-Listo. El sistema parte **vacío**: siga el orden de carga del [README](README.md#1-instalación).
+Listo. El sistema parte **vacío**: siga el orden de carga del [README](README.md#4-primer-inicio).
 
 ## Si algo falla
 
@@ -35,7 +35,7 @@ Listo. El sistema parte **vacío**: siga el orden de carga del [README](README.m
 
 En el servidor, haga doble clic en **`ACTUALIZAR.bat`** (o en el acceso **Actualizar Sistema TI** del escritorio), acepte el permiso de Windows y responda **S**. Busca la ultima version, respalda la base y los archivos, actualiza y, si algo falla, vuelve a la version anterior. No borra datos.
 
-**La primera vez desde una version anterior (2 o 3):** descargue el repositorio (*Code → Download ZIP*), descomprimalo y haga doble clic en el `ACTUALIZAR.bat` de la descarga. Ese actualizador encuentra su sistema instalado y lo actualiza.
+**La primera vez desde una version anterior (v2, v3 o v4):** descargue el repositorio (*Code → Download ZIP*), descomprimalo y haga doble clic en `v5\ACTUALIZAR.bat`. Ese actualizador encuentra su sistema instalado y lo actualiza.
 
 ## Día a día (carpeta `instalador`)
 
