@@ -972,12 +972,12 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent-text,
 .acta2 { --blue: #3b5bdb; background: #fff; color: #1f2430; padding: 0 0 18px; font-size: 12.5px; line-height: 1.5; border-radius: 10px; overflow: hidden; }
 .acta2 * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .acta2 > *:not(.a2-band) { margin-left: 28px; margin-right: 28px; }
-.a2-band { display: flex; align-items: center; gap: 16px; background: var(--blue); color: #fff; padding: 18px 24px; margin: 20px 22px 0; border-radius: 12px; }
-.a2-logo { background: #fff; border-radius: 8px; padding: 6px 10px; display: grid; place-items: center; } .a2-logo img { max-height: 34px; max-width: 90px; object-fit: contain; }
-.a2-co { display: grid; flex: 1; } .a2-co b { font-size: 18px; } .a2-co small, .a2-num small { color: #dbe4ff; font-size: 11px; }
-.a2-num { display: grid; text-align: right; } .a2-num b { font-size: 20px; }
-.a2-title { margin: 22px 28px 2px; font-size: 16px; text-transform: uppercase; color: #1f2430; text-align: left; }
-.a2-sub { margin-top: 0; margin-bottom: 14px; color: #667085; }
+.a2-band { display: grid; grid-template-columns: 1fr 1.2fr 1fr; align-items: center; gap: 14px; background: var(--blue); color: #fff; padding: 16px 20px; margin: 20px 22px 0; border-radius: 12px; }
+.a2-logo { background: #fff; border-radius: 8px; padding: 5px 8px; justify-self: start; margin-bottom: 6px; } .a2-logo img { display: block; max-height: 30px; max-width: 90px; object-fit: contain; }
+.a2-co { display: grid; } .a2-co b { font-size: 15px; } .a2-co small { color: #dbe4ff; font-size: 11px; }
+.a2-num { text-align: center; } .a2-num h2 { margin: 0 0 4px; font-size: 15px; text-transform: uppercase; color: #fff; text-align: center; } .a2-num b { font-size: 19px; }
+.a2-code { justify-self: end; margin: 0; text-align: right; font-size: 10px; } .a2-code div { display: block; } .a2-code dt { display: inline; color: #dbe4ff; } .a2-code dt::after { content: ': '; } .a2-code dd { display: inline; margin: 0; font-weight: 700; }
+.a2-sub { margin-top: 18px; text-align: center; margin-bottom: 14px; color: #667085; }
 .a2-sec { margin: 16px 28px 8px; padding-left: 10px; border-left: 3px solid var(--blue); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--blue); line-height: 1.1; }
 .a2-data { display: grid; grid-template-columns: 150px 1fr; gap: 8px 12px; background: #f6f8fb; border-radius: 10px; padding: 12px 16px; margin-top: 0; margin-bottom: 0; }
 .a2-data dt { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #667085; align-self: center; } .a2-data dd { margin: 0; font-weight: 700; }
@@ -1529,4 +1529,3 @@ input[type=color] { width: 46px; height: 34px; padding: 2px; cursor: pointer; }
 .doc-grid > div + div { border-left: 1px solid #cbd5e1; }
 .doc-grid small { padding: 1px 8px; font-size: 7.5px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid #cbd5e1; }
 .doc-grid b { padding: 1px 8px; font-size: 9px; font-weight: 600; }
-.acta2 > .doc-grid { margin: 8px 28px 8px auto; }

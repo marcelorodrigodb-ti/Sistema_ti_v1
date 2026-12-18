@@ -305,13 +305,14 @@ function ActaPrint({ acta, company, versions }) {
   const d = actaDocument(acta, company, versions)
   const { lines } = parseActaText(acta.snapshot.text !== undefined ? acta.snapshot.text || ACTA_KINDS.find(k => k.kind === acta.kind).text : company[ACTA_KINDS.find(k => k.kind === acta.kind).field] || ACTA_KINDS.find(k => k.kind === acta.kind).text)
   return <div className={'print-area acta2' + (acta.voided_at ? ' voided' : '')}>
-    <DocGrid code={d.code} />
     <header className="a2-band">
-      {company.logo && <span className="a2-logo"><img src={company.logo} alt={company.name} /></span>}
-      <div className="a2-co"><b>{d.company}</b><small>{d.tagline}</small></div>
-      <div className="a2-num"><small>ACTA N°</small><b>{d.number}</b><small>{d.longDate}</small></div>
+      <div className="a2-co">
+        {company.logo && <span className="a2-logo"><img src={company.logo} alt={company.name} /></span>}
+        <b>{d.company}</b><small>{d.tagline}</small><small>{d.longDate}</small>
+      </div>
+      <div className="a2-num"><h2>{d.title}</h2><b>N° {d.number}</b></div>
+      <dl className="a2-code">{d.code?.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     </header>
-    <h2 className="a2-title">{d.title}</h2>
     <p className="a2-sub">{d.subtitle}</p>
     <h3 className="a2-sec">{d.infoTitle}</h3>
     <dl className="a2-data">{d.fields.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v || '—'}</dd></React.Fragment>)}</dl>

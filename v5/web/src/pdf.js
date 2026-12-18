@@ -262,7 +262,6 @@ function buildActa(doc, logo, mark) {
   const section = (title, top) => { page.push(`${rgb(BLUE)} rg ${X} ${(H - top - 2).toFixed(2)} 3 11 re f`); text(title, X + 10, top + 7, { size: 9, bold: true, color: BLUE, space: .4 }) }
   const newPage = first => {
     page = []; pages.push(page)
-    if (doc.code) grid(page, text, doc.code, W - X, 11)
     if (first) return
     rbox(X, 36, WD, 26, 6, BLUE)
     text(`${doc.company} · Acta ${doc.number}`, X + 14, 53, { size: 10, bold: true, color: '#ffffff' })
@@ -272,25 +271,29 @@ function buildActa(doc, logo, mark) {
 
   // Banda de encabezado
   newPage(true)
-  rbox(X, 36, WD, 66, 8, BLUE)
-  let nameX = X + 14
+  const SIDE = WD * .32, MID = WD - SIDE * 2 - 24
+  const company = wrap(doc.company, SIDE - 14, 12, true), tagline = wrap(doc.tagline, SIDE - 14, 7.5, false), title = wrap(doc.title.toUpperCase(), MID, 11.5, true)
+  const left = (logo ? 36 : 0) + company.length * 14 + tagline.length * 10 + 11
+  const band = Math.max(72, left + 24, title.length * 14 + 46)
+  rbox(X, 36, WD, band, 8, BLUE)
+  let at = 36 + (band - left) / 2
   if (logo) {
-    rbox(X + 14, 51, 64, 36, 6, '#ffffff')
-    const scale = Math.min(54 / logo.w, 26 / logo.h), w = logo.w * scale, h = logo.h * scale
-    page.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${(X + 14 + (64 - w) / 2).toFixed(2)} ${(H - (51 + 18 - h / 2) - h).toFixed(2)} cm /Logo Do Q`)
-    nameX = X + 92
+    const scale = Math.min(70 / logo.w, 24 / logo.h), w = logo.w * scale, h = logo.h * scale
+    rbox(X + 14, at, w + 12, 30, 5, '#ffffff')
+    page.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${(X + 20).toFixed(2)} ${(H - (at + 15 - h / 2) - h).toFixed(2)} cm /Logo Do Q`)
+    at += 36
   }
-  text(doc.company, nameX, 67, { size: 15, bold: true, color: '#ffffff' })
-  text(doc.tagline, nameX, 82, { size: 8.5, color: PALE_BLUE })
-  text('ACTA N°', W - X - 14, 57, { size: 8, color: PALE_BLUE, align: 'right', space: 1 })
-  text(doc.number, W - X - 14, 73, { size: 16, bold: true, color: '#ffffff', align: 'right' })
-  text(doc.longDate, W - X - 14, 89, { size: 8.5, color: PALE_BLUE, align: 'right' })
+  for (const l of company) { text(l, X + 14, at + 11, { size: 12, bold: true, color: '#ffffff' }); at += 14 }
+  for (const l of tagline) { text(l, X + 14, at + 8, { size: 7.5, color: PALE_BLUE }); at += 10 }
+  text(doc.longDate, X + 14, at + 9, { size: 8, color: PALE_BLUE })
+  at = 36 + (band - (title.length * 14 + 20)) / 2
+  for (const l of title) { text(l, W / 2, at + 11, { size: 11.5, bold: true, color: '#ffffff', align: 'center' }); at += 14 }
+  text(`N° ${doc.number}`, W / 2, at + 17, { size: 15, bold: true, color: '#ffffff', align: 'center' })
+  doc.code?.forEach(([k, v], i) => text(`${k}: ${v}`, W - X - 14, 36 + band / 2 - 9 + i * 12, { size: 7.5, color: '#ffffff', align: 'right' }))
 
-  // Título y subtítulo
-  y = 128
-  for (const l of wrap(doc.title.toUpperCase(), WD, 14, true)) { text(l, X, y, { size: 14, bold: true }); y += 17 }
-  y -= 2
-  for (const l of wrap(doc.subtitle, WD, 9.5, false)) { text(l, X, y, { size: 9.5, color: MUTE }); y += 12 }
+  // Descripción del documento
+  y = 36 + band + 22
+  for (const l of wrap(doc.subtitle, WD, 9.5, false)) { text(l, W / 2, y, { size: 9.5, color: MUTE, align: 'center' }); y += 12 }
   y += 14
 
   // Datos de la persona
