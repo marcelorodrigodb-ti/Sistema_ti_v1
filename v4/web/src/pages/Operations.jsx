@@ -2,6 +2,7 @@
 // firma del acta, impresión/PDF y trazabilidad. Es la pantalla más larga porque reúne todo el flujo de documentos.
 import React, { Suspense, lazy, useState } from 'react'
 import { api } from '../api.js'
+import { parseCode } from '../code.js'
 import { Page, Table, Modal, Field, Select, DateInput, useData, run, fmtDate } from '../ui.jsx'
 import { confirmDialog } from '../system.jsx'
 
@@ -534,7 +535,13 @@ function SignedUpload({ acta, months, onDone }) {
 export function Trace({ code }) {
   const [text, setText] = useState('')
   const [scanning, setScanning] = useState(false)
-  return <Page title="Trazabilidad" actions={<form className="row" onSubmit={e => { e.preventDefault(); location.hash = '#/trace/' + encodeURIComponent(text.trim()) }}>
+  return <Page title="Trazabilidad" actions={<form className="row" onSubmit={e => {
+    e.preventDefault()
+    // Un lector de QR o pistola escribe la dirección completa del sticker: se toma solo el código.
+    const found = parseCode(text) || text.trim()
+    if (found) location.hash = '#/trace/' + encodeURIComponent(found)
+    setText('')
+  }}>
     <input autoFocus placeholder="Escanee el sticker o escriba código/serie" value={text} onChange={e => setText(e.target.value)} />
     <button>Buscar</button>
     <button type="button" className="ghost" onClick={() => setScanning(true)}>Escanear QR</button>

@@ -106,6 +106,7 @@ function RollPrint({ tpl, items, logo, onPrint }) {
       {field('dx', 'Mover a la derecha (mm)', -10, 10, 0.5)}
       {field('dy', 'Mover hacia abajo (mm)', -10, 10, 0.5)}
     </div>
+    {['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && <p className="line-error">Está usando el sistema como «{location.hostname}»: el QR quedará con esa dirección y un celular no podrá abrirlo. Antes de imprimir, entre por la IP o el nombre del servidor (por ejemplo https://192.168.1.10:{location.port || 443}).</p>}
     <p className="muted">En la impresora elija papel de {width} × {tpl.height_mm} mm, márgenes «Ninguno», escala 100 % y sin encabezados. Si sale corrido, ajuste con «Mover» (admite negativos).</p>
     <div className="row end"><button disabled={!items.length} onClick={() => { onPrint?.(); window.print() }}>Imprimir</button></div>
     {createPortal(<div className="label-print print-area">

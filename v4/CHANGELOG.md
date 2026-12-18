@@ -1,5 +1,9 @@
 # Cambios
 
+## 4.2.1
+- **Trazabilidad:** la casilla de búsqueda entiende la dirección completa que escribe un lector de QR (antes no encontraba el equipo).
+- Al imprimir etiquetas se avisa si se entró como «localhost», porque ese QR no abre desde un celular.
+
 ## 4.2.0
 - **Etiquetas en rollo:** al imprimir se elige cuántas van a lo ancho (1, 2 o 3), la separación entre ellas y un ajuste fino de posición. Para un rollo de 2 columnas de 50 x 30 mm la página es de 100 x 30 mm.
 
