@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { Laptop, FileSignature, LifeBuoy, Network, User, Lock, Eye, EyeOff, ShieldCheck, Download, ArrowRight, Loader2, Building2, ScanLine, ExternalLink } from 'lucide-react'
+import { Version } from '../ui.jsx'
 import { api, store } from '../api.js'
 import { parseCode } from '../code.js'
 
@@ -230,6 +231,7 @@ export default function Login({ onDone }) {
       </button>
       <Shield />
       <OpenSource />
+      <div className="login-version"><Version /></div>
       {scanning && <Suspense fallback={null}><Scanner onCode={scanned} onClose={() => setScanning(false)} /></Suspense>}
     </section>
   </div>

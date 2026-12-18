@@ -1496,3 +1496,8 @@ input[type=color] { width: 46px; height: 34px; padding: 2px; cursor: pointer; }
   .intake-print .sticker-box, .intake-print .sticker-box * { color: #94a3b8; }
 }
 .scan-cell { display: grid; justify-items: start; gap: 6px; }
+
+/* Version instalada: al pie del menu y de la pantalla de ingreso. */
+.app-version { display: block; text-align: center; font-size: 11px; color: var(--muted); }
+.login-version { position: absolute; left: 0; right: 0; bottom: 8px; pointer-events: none; }
+.login-version .app-version { color: #cbd5e1; }

@@ -1,5 +1,8 @@
 # Cambios
 
+## 4.1.0
+- La versión instalada se muestra al pie del menú y en la pantalla de ingreso.
+
 ## 4.0.0
 - **Actualizar con doble clic:** `ACTUALIZAR.bat` pide permiso de administrador, encuentra el sistema instalado, descarga la ultima version (o usa la carpeta descargada), pregunta, respalda la base y los archivos, actualiza y deja un acceso directo en el escritorio.
 

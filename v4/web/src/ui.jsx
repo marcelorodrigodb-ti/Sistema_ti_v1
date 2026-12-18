@@ -20,6 +20,13 @@ export const run = async fn => { try { await fn() } catch (e) { await notify(e.m
 export const fmtDate = v => v ? new Date(v.length === 10 ? v + 'T00:00:00' : v).toLocaleDateString('es') : ''
 
 // Página estándar: título, acciones a la derecha y contenido.
+// Versión instalada del sistema (la entrega el servidor desde package.json).
+export function Version() {
+  const [version, setVersion] = useState('')
+  useEffect(() => { api('/version').then(v => setVersion(v.version)).catch(() => {}) }, [])
+  return version ? <small className="app-version">Sistema TI v{version}</small> : null
+}
+
 export function Page({ title, actions, children }) {
   return <>
     <header className="page"><h1>{title}</h1><div className="row">{actions}</div></header>

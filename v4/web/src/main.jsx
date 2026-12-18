@@ -9,7 +9,7 @@ import {
   LogOut, Menu, Moon, Sun, SquarePen, Boxes, BarChart3, FolderOpen
 , HardDriveDownload, TriangleAlert, BellRing } from 'lucide-react'
 import { api, store } from './api.js'
-import { run, Select, fmtDate } from './ui.jsx'
+import { Version, run, Select, fmtDate } from './ui.jsx'
 import { SystemHost } from './system.jsx'
 import Crud from './Crud.jsx'
 import Assets from './pages/Assets.jsx'
@@ -278,6 +278,7 @@ function App() {
           <button type="button" className="ghost" data-tip="Mi cuenta" aria-label="Mi cuenta" onClick={() => setProfile(true)}><UserRound size={17} /></button>
           <button type="button" className="ghost" data-tip="Cerrar sesión" aria-label="Cerrar sesión" onClick={exit}><LogOut size={17} /></button>
         </div>
+        <Version />
       </div>
     </nav>
     {profile && <Profile onClose={() => setProfile(false)} onSaved={load} />}
