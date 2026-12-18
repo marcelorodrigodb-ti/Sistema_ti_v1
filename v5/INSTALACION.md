@@ -1,0 +1,50 @@
+# Instalación mínima (Windows Server)
+
+Todo se hace **en el servidor**, con una cuenta de administrador. Tiempo aproximado: 10 minutos.
+
+## Antes de empezar
+
+| Necesita | Versión |
+|---|---|
+| Windows Server | 2019 o superior |
+| Node.js (instalador normal, ruta por defecto) | 22.12 o superior — https://nodejs.org |
+| PostgreSQL (instalador normal, ruta por defecto) | 18 recomendado — https://www.postgresql.org/download/windows |
+| Clave del usuario `postgres` | la definió al instalar PostgreSQL |
+| Internet | solo durante la instalación |
+
+## Pasos
+
+1. **Descargar.** En GitHub: *Code → Download ZIP*. Descomprimir en una ruta definitiva, por ejemplo `C:\sistema_ti` (la tarea programada queda apuntando ahí).
+2. **Instalar.** Clic derecho en `instalar.bat` → *Ejecutar como administrador*. Pedirá **una sola clave**: la de `postgres`. El script hace, en orden:
+   verifica requisitos → crea la base y el usuario `sistema_ti` (solo localhost) → instala dependencias y compila → genera el certificado HTTPS → abre el firewall (TCP 3501, solo redes privadas) → deja el sistema iniciando con Windows.
+3. **Primer inicio.** En el propio servidor abrir `https://localhost:3501` (aceptar el aviso del certificado) y crear la empresa y el administrador. La clave debe tener 10 caracteres o más, con mayúsculas, minúsculas y números.
+4. **Usar desde otros equipos:** `https://IP-DEL-SERVIDOR:3501`. Para quitar el aviso del certificado, instalar el `ca.crt` que se descarga desde la pantalla de ingreso.
+
+Listo. El sistema parte **vacío**: siga el orden de carga del [README](README.md#4-primer-inicio).
+
+## Si algo falla
+
+| Síntoma | Qué hacer |
+|---|---|
+| El paso 1 dice que falta algo | Instale lo que indica y vuelva a ejecutar `instalar.bat`. |
+| Error de clave de PostgreSQL | Ejecute `instalador\02_base_datos.bat` y escriba la clave correcta. |
+| No abre desde otro equipo | Revise que el firewall de **su red** (router, VPN, VLAN) permita TCP 3501 hacia el servidor. |
+| Cualquier paso | Se puede repetir sin perder datos. Registro en `logs\servidor.log`. |
+
+## Actualizar (doble clic)
+
+En el servidor, haga doble clic en **`ACTUALIZAR.bat`** (o en el acceso **Actualizar Sistema TI** del escritorio), acepte el permiso de Windows y responda **S**. Busca la ultima version, respalda la base y los archivos, actualiza y, si algo falla, vuelve a la version anterior. No borra datos.
+
+**La primera vez desde una version anterior (v2, v3 o v4):** descargue el repositorio (*Code → Download ZIP*), descomprimalo y haga doble clic en `v5\ACTUALIZAR.bat`. Ese actualizador encuentra su sistema instalado y lo actualiza.
+
+## Día a día (carpeta `instalador`)
+
+`iniciar.bat` · `detener.bat` · `estado.bat` · `respaldar.bat` · `actualizar.bat <zip>` · `desinstalar.bat`
+
+## Probar sin instalar nada (demo)
+
+Solo requiere Node.js: `npm ci`, `npm run build`, `npm run demo` y abrir `http://localhost:3100`. Usa una base embebida; no sirve para producción.
+
+---
+
+Más: [Flujos de trabajo](docs/FLUJOS_DE_TRABAJO.md) · [Flujos de código](docs/FLUJOS_DE_CODIGO.md) · [README completo](README.md)
